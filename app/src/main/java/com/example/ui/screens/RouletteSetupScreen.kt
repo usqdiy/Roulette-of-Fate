@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -21,24 +24,28 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,31 +73,34 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.BulkSliceParser
 import com.example.domain.SpinEngine
+import com.example.domain.model.RouletteSet
 import com.example.domain.model.RouletteSlice
+import com.example.domain.model.SliceType
 import com.example.ui.components.MidnightArcadeBackground
+import com.example.ui.components.RouletteSetsDialog
+import com.example.ui.components.SaveSetDialog
 import com.example.ui.theme.ArcadeCoral
 import com.example.ui.theme.ArcadeLime
 import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.MidnightSurfaceHigh
 import com.example.ui.theme.NumericFontFamily
-import com.example.util.DefaultData
+import com.example.ui.viewmodel.MainViewModel
+import kotlin.math.abs
 
 @Composable
 fun RouletteSetupScreen(
     slices: List<RouletteSlice>,
     isEditOnlyMode: Boolean,
-    onAddSlice: (String, Int, Int) -> Unit,
-    onUpdateSlice: (Int, String, Int, Int) -> Unit,
-    onDeleteSlice: (Int) -> Unit,
-    onMoveUp: (Int) -> Unit,
-    onMoveDown: (Int) -> Unit,
-    onBulkAppend: (List<RouletteSlice>) -> Unit,
-    onResetDefault: () -> Unit,
+    savedSets: List<RouletteSet>,
+    viewModel: MainViewModel,
     onBack: () -> Unit,
     onSaveAndStart: () -> Unit
 ) {
     var editingIndex by remember { mutableStateOf<Int?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showSets by remember { mutableStateOf(false) }
+    var showSaveSet by remember { mutableStateOf(false) }
+    val playable = MainViewModel.isPlayable(slices)
     var showBulkDialog by remember { mutableStateOf(false) }
 
     MidnightArcadeBackground {
@@ -203,20 +214,23 @@ fun RouletteSetupScreen(
                             maxLines = 1
                         )
                     }
-                    FilledTonalButton(
-                        onClick = onResetDefault,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("fill_default_slices_button"),
-                        shape = RoundedCornerShape(16.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MidnightSurfaceHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    ) {
-                        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ToolbarButton(
+                        Icons.Rounded.Dashboard,
+                        stringResource(R.string.sets_load),
+                        onClick = { showSets = true },
+                        modifier = Modifier.weight(1f).testTag("load_set_button")
+                    )
+                    ToolbarButton(
+                        Icons.Rounded.BookmarkAdd,
+                        stringResource(R.string.sets_save),
+                        onClick = { showSaveSet = true },
+                        modifier = Modifier.weight(1f).testTag("save_set_button")
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -227,7 +241,7 @@ fun RouletteSetupScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
-                    itemsIndexed(slices, key = { index, s -> "${index}_${s.label}_${s.colorHex}" }) { index, slice ->
+                    itemsIndexed(slices, key = { index, _ -> index }) { index, slice ->
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -267,11 +281,7 @@ fun RouletteSetupScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = stringResource(
-                                            R.string.roulette_slice_meta,
-                                            slice.score,
-                                            slice.coins
-                                        ),
+                                        text = sliceMeta(slice),
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontFamily = NumericFontFamily
                                         ),
@@ -279,7 +289,7 @@ fun RouletteSetupScreen(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { onMoveUp(index) },
+                                    onClick = { viewModel.moveSliceDraft(index, index - 1) },
                                     enabled = index > 0
                                 ) {
                                     Icon(
@@ -289,7 +299,7 @@ fun RouletteSetupScreen(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { onMoveDown(index) },
+                                    onClick = { viewModel.moveSliceDraft(index, index + 1) },
                                     enabled = index < slices.lastIndex
                                 ) {
                                     Icon(
@@ -309,7 +319,7 @@ fun RouletteSetupScreen(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { onDeleteSlice(index) },
+                                    onClick = { viewModel.removeSliceDraft(index) },
                                     enabled = slices.size > SpinEngine.MIN_SLICES
                                 ) {
                                     Icon(
@@ -325,6 +335,15 @@ fun RouletteSetupScreen(
                 }
             }
 
+            if (!playable) {
+                Text(
+                    stringResource(R.string.roulette_only_respin_error),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ArcadeCoral,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                )
+            }
+
             // Bottom Save CTA
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -338,7 +357,7 @@ fun RouletteSetupScreen(
                 ) {
                     Button(
                         onClick = onSaveAndStart,
-                        enabled = slices.size >= SpinEngine.MIN_SLICES,
+                        enabled = playable,
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 600.dp)
@@ -366,40 +385,50 @@ fun RouletteSetupScreen(
     if (showAddDialog) {
         SliceEditorDialog(
             title = stringResource(R.string.roulette_add_slice_title),
-            initialLabel = "",
-            initialScore = 20,
-            initialCoins = 10,
+            initial = null,
             onDismiss = { showAddDialog = false },
-            onSave = { label, score, coins ->
-                onAddSlice(label, score, coins)
+            onSave = {
+                viewModel.addSliceDraft(it)
                 showAddDialog = false
             }
         )
     }
 
-    val editIdx = editingIndex
-    if (editIdx != null && editIdx in slices.indices) {
-        val target = slices[editIdx]
+    editingIndex?.takeIf { it in slices.indices }?.let { index ->
         SliceEditorDialog(
             title = stringResource(R.string.roulette_edit_slice_title),
-            initialLabel = target.label,
-            initialScore = target.score,
-            initialCoins = target.coins,
+            initial = slices[index],
             onDismiss = { editingIndex = null },
-            onSave = { label, score, coins ->
-                onUpdateSlice(editIdx, label, score, coins)
+            onSave = {
+                viewModel.updateSliceDraft(index, it)
                 editingIndex = null
             }
+        )
+    }
+
+    if (showSets) {
+        RouletteSetsDialog(
+            savedSets = savedSets,
+            onPick = viewModel::loadSetIntoDraft,
+            onDelete = viewModel::deleteSet,
+            onDismiss = { showSets = false }
+        )
+    }
+
+    if (showSaveSet) {
+        SaveSetDialog(
+            existingNames = savedSets.map { it.name }.toSet(),
+            onSave = viewModel::saveDraftAsSet,
+            onDismiss = { showSaveSet = false }
         )
     }
 
     if (showBulkDialog) {
         BulkPasteDialog(
             availableSlots = (SpinEngine.MAX_SLICES - slices.size).coerceAtLeast(0),
-            existingCount = slices.size,
             onDismiss = { showBulkDialog = false },
             onApply = { imported ->
-                onBulkAppend(imported)
+                viewModel.appendSliceDrafts(imported)
                 showBulkDialog = false
             }
         )
@@ -407,69 +436,136 @@ fun RouletteSetupScreen(
 }
 
 @Composable
+private fun sliceMeta(slice: RouletteSlice): String {
+    val amounts = when {
+        !slice.type.usesScore -> null
+        slice.type == SliceType.STEAL ->
+            stringResource(R.string.roulette_slice_meta_steal, abs(slice.score), slice.coins)
+        else -> stringResource(R.string.roulette_slice_meta, slice.score, slice.coins)
+    }
+    val special = if (slice.type == SliceType.NORMAL) null else stringResource(slice.type.titleRes())
+    return listOfNotNull(special, amounts).joinToString(" · ")
+}
+
+private fun SliceType.titleRes(): Int = when (this) {
+    SliceType.NORMAL -> R.string.type_normal
+    SliceType.ALL -> R.string.type_all
+    SliceType.TWO -> R.string.type_two
+    SliceType.STEAL -> R.string.type_steal
+    SliceType.BLANK -> R.string.type_blank
+    SliceType.RESPIN -> R.string.type_respin
+}
+
+private fun SliceType.descriptionRes(): Int = when (this) {
+    SliceType.NORMAL -> R.string.type_normal_desc
+    SliceType.ALL -> R.string.type_all_desc
+    SliceType.TWO -> R.string.type_two_desc
+    SliceType.STEAL -> R.string.type_steal_desc
+    SliceType.BLANK -> R.string.type_blank_desc
+    SliceType.RESPIN -> R.string.type_respin_desc
+}
+
+@Composable
+private fun ToolbarButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = RoundedCornerShape(16.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        colors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = MidnightSurfaceHigh,
+            contentColor = MaterialTheme.colorScheme.onBackground
+        )
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun SliceEditorDialog(
     title: String,
-    initialLabel: String,
-    initialScore: Int,
-    initialCoins: Int,
+    initial: RouletteSlice?,
     onDismiss: () -> Unit,
-    onSave: (String, Int, Int) -> Unit
+    onSave: (RouletteSlice) -> Unit
 ) {
-    var label by remember { mutableStateOf(initialLabel) }
-    var scoreText by remember { mutableStateOf(initialScore.toString()) }
-    var coinsText by remember { mutableStateOf(initialCoins.toString()) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-
-    val errLabel = stringResource(R.string.roulette_label_error)
-    val errScore = stringResource(R.string.roulette_score_error)
-    val errCoins = stringResource(R.string.roulette_coins_error)
+    var type by remember { mutableStateOf(initial?.type ?: SliceType.NORMAL) }
+    var label by remember { mutableStateOf(initial?.label.orEmpty()) }
+    var negative by remember { mutableStateOf((initial?.score ?: 0) < 0) }
+    var scoreText by remember { mutableStateOf(abs(initial?.score ?: 20).toString()) }
+    var coinsText by remember { mutableStateOf((initial?.coins ?: 10).toString()) }
+    val score = scoreText.toIntOrNull()
+    val coins = coinsText.toIntOrNull()
+    val valid = label.isNotBlank() && score != null && coins != null
+    // 뺏기 칸은 뺏는 양만 정하므로 부호가 없다.
+    val signed = type != SliceType.STEAL
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MidnightSurfaceHigh,
-        title = {
-            Text(text = title, style = MaterialTheme.typography.headlineMedium)
-        },
+        title = { Text(title, style = MaterialTheme.typography.headlineMedium) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = label,
-                    onValueChange = {
-                        if (it.length <= 30) label = it
-                        errorMsg = null
-                    },
+                    onValueChange = { label = it.take(30) },
                     singleLine = true,
                     label = { Text(stringResource(R.string.roulette_label_field)) },
                     supportingText = { Text("${label.length}/30") },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("slice_label_field")
                 )
-                OutlinedTextField(
-                    value = scoreText,
-                    onValueChange = {
-                        scoreText = it
-                        errorMsg = null
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    label = { Text(stringResource(R.string.roulette_score_field)) },
-                    modifier = Modifier.fillMaxWidth()
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SliceType.entries.forEach { option ->
+                        FilterChip(
+                            selected = option == type,
+                            onClick = { type = option },
+                            label = { Text(stringResource(option.titleRes())) },
+                            modifier = Modifier.testTag("type_${option.name}")
+                        )
+                    }
+                }
+                Text(
+                    stringResource(type.descriptionRes()),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                OutlinedTextField(
-                    value = coinsText,
-                    onValueChange = {
-                        coinsText = it
-                        errorMsg = null
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    label = { Text(stringResource(R.string.roulette_coins_field)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (errorMsg != null) {
-                    Text(
-                        text = errorMsg.orEmpty(),
-                        color = ArcadeCoral,
-                        style = MaterialTheme.typography.bodyMedium
+                if (type.usesScore) {
+                    OutlinedTextField(
+                        value = scoreText,
+                        onValueChange = { input -> scoreText = input.filter { it.isDigit() }.take(3) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = {
+                            Text(stringResource(if (signed) R.string.roulette_score_field else R.string.roulette_steal_field))
+                        },
+                        prefix = if (signed) {
+                            { Text(if (negative) "−" else "+") }
+                        } else {
+                            null
+                        },
+                        trailingIcon = if (signed) {
+                            {
+                                TextButton(onClick = { negative = !negative }) {
+                                    Text(stringResource(R.string.roulette_flip_sign))
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = coinsText,
+                        onValueChange = { input -> coinsText = input.filter { it.isDigit() }.take(3) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text(stringResource(R.string.roulette_coins_field)) },
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -477,32 +573,29 @@ private fun SliceEditorDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val trimmed = label.trim()
-                    val score = scoreText.trim().toIntOrNull()
-                    val coins = coinsText.trim().toIntOrNull()
-                    when {
-                        trimmed.isEmpty() || trimmed.length > 30 -> errorMsg = errLabel
-                        score == null || score !in -999..999 -> errorMsg = errScore
-                        coins == null || coins !in 0..999 -> errorMsg = errCoins
-                        else -> onSave(trimmed, score, coins)
-                    }
-                }
-            ) {
-                Text(stringResource(R.string.action_save))
-            }
+                    val amount = score ?: 0
+                    onSave(
+                        RouletteSlice(
+                            orderIndex = 0,
+                            label = label.trim(),
+                            score = if (signed && negative) -amount else amount,
+                            coins = coins ?: 0,
+                            colorHex = 0L,
+                            type = type
+                        )
+                    )
+                },
+                enabled = valid,
+                modifier = Modifier.testTag("slice_save_button")
+            ) { Text(stringResource(R.string.action_save)) }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
     )
 }
 
 @Composable
 private fun BulkPasteDialog(
     availableSlots: Int,
-    existingCount: Int,
     onDismiss: () -> Unit,
     onApply: (List<RouletteSlice>) -> Unit
 ) {
@@ -560,13 +653,14 @@ private fun BulkPasteDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val mapped = preview.slices.mapIndexed { i, draft ->
+                    val mapped = preview.slices.map { draft ->
                         RouletteSlice(
-                            orderIndex = existingCount + i,
+                            orderIndex = 0,
                             label = draft.label,
                             score = draft.score,
                             coins = draft.coins,
-                            colorHex = DefaultData.sliceColorForIndex(existingCount + i)
+                            colorHex = 0L,
+                            type = draft.type
                         )
                     }
                     onApply(mapped)

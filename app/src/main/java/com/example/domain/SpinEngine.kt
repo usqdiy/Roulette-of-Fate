@@ -2,21 +2,26 @@ package com.example.domain
 
 import com.example.domain.model.Player
 import com.example.domain.model.RouletteSlice
+import com.example.domain.model.SliceType
 import com.example.domain.model.SpinMode
 import kotlin.random.Random
 
 data class SpinInput(
+    /** 이번 라운드에 참여하는 사람. 쉬는 사람은 넣지 않는다. */
     val players: List<Player>,
     val slices: List<RouletteSlice>,
     val mode: SpinMode = SpinMode.NORMAL,
+    val protectedPlayerId: Long? = null,
     val trickTargetPlayerId: Long? = null,
     val excludedPlayerIds: Set<Long> = emptySet(),
+    /** "한 번 더" 칸이 연달아 나오지 않게 한다. */
+    val avoidRespin: Boolean = false,
     val currentRotationDegrees: Double = 0.0
 )
 
 data class SpinResult(
     val sliceIndex: Int,
-    val winnerPlayerId: Long?,
+    val winnerPlayerIds: List<Long>,
     val targetStopAngleDegrees: Float,
     val sliceSweepDegrees: Float
 )
@@ -35,8 +40,21 @@ class SpinEngine(
         require(input.slices.isNotEmpty()) { "Slices must not be empty" }
 
         val sliceCount = input.slices.size
-        val sliceIndex = random.nextInt(sliceCount)
-        val winnerId = chooseWinner(input)
+        val eligible = input.players.filter { it.id !in input.excludedPlayerIds }
+        val candidates = if (input.mode == SpinMode.DEALER) {
+            eligible.filter { it.id != input.protectedPlayerId }
+        } else {
+            eligible
+        }
+        val trickTarget = if (input.mode == SpinMode.TRICK) {
+            eligible.firstOrNull { it.id == input.trickTargetPlayerId }
+        } else {
+            null
+        }
+        val protecting = candidates.size < eligible.size
+
+        val sliceIndex = chooseSlice(input, candidates.size, protecting, trickTarget != null)
+        val winnerIds = chooseWinners(input.slices[sliceIndex].type, eligible, candidates, trickTarget)
         val sweep = 360.0 / sliceCount.toDouble()
 
         // Land strictly inside the slice [0.18, 0.82] so pointer never rests on a boundary even at 100 slices.
@@ -52,44 +70,52 @@ class SpinEngine(
 
         return SpinResult(
             sliceIndex = sliceIndex,
-            winnerPlayerId = winnerId,
+            winnerPlayerIds = winnerIds,
             targetStopAngleDegrees = stopAngle.toFloat(),
             sliceSweepDegrees = sweep.toFloat()
         )
     }
 
-    private fun chooseWinner(input: SpinInput): Long? {
-        if (input.players.isEmpty()) return null
+    /** 일반 추첨에서는 모든 칸이 같은 확률이다. */
+    private fun chooseSlice(
+        input: SpinInput,
+        candidateCount: Int,
+        protecting: Boolean,
+        targeting: Boolean
+    ): Int {
+        val allowed = input.slices.indices.filter { i ->
+            when (input.slices[i].type) {
+                SliceType.RESPIN -> !input.avoidRespin
+                SliceType.ALL -> !protecting && !targeting
+                SliceType.TWO -> !targeting && !(protecting && candidateCount < 2)
+                SliceType.BLANK -> !targeting
+                SliceType.NORMAL, SliceType.STEAL -> true
+            }
+        }
+        val pool = allowed.ifEmpty { input.slices.indices.toList() }
+        return pool[random.nextInt(pool.size)]
+    }
 
-        val baseCandidates = input.players.filter { it.id !in input.excludedPlayerIds }
-        if (baseCandidates.isEmpty()) return null
-
-        return when (input.mode) {
-            SpinMode.NORMAL -> {
-                baseCandidates[random.nextInt(baseCandidates.size)].id
+    private fun chooseWinners(
+        type: SliceType,
+        eligible: List<Player>,
+        candidates: List<Player>,
+        trickTarget: Player?
+    ): List<Long> = when (type) {
+        SliceType.BLANK, SliceType.RESPIN -> emptyList()
+        SliceType.ALL -> eligible.map { it.id }
+        SliceType.TWO -> {
+            val shuffled = candidates.shuffled(random)
+            val ordered = if (trickTarget != null) {
+                listOf(trickTarget) + shuffled.filter { it.id != trickTarget.id }
+            } else {
+                shuffled
             }
-            SpinMode.DEALER -> {
-                val firstSeatId = input.players.minByOrNull { it.seatIndex }?.id
-                val dealerCandidates = if (firstSeatId != null) {
-                    baseCandidates.filter { it.id != firstSeatId }
-                } else {
-                    baseCandidates
-                }
-                if (dealerCandidates.isEmpty()) {
-                    null
-                } else {
-                    dealerCandidates[random.nextInt(dealerCandidates.size)].id
-                }
-            }
-            SpinMode.TRICK -> {
-                val targetId = input.trickTargetPlayerId
-                val targetCandidate = if (targetId != null) {
-                    baseCandidates.firstOrNull { it.id == targetId }
-                } else {
-                    null
-                }
-                targetCandidate?.id ?: baseCandidates[random.nextInt(baseCandidates.size)].id
-            }
+            ordered.take(2).map { it.id }
+        }
+        SliceType.NORMAL, SliceType.STEAL -> {
+            val winner = trickTarget ?: candidates.randomOrNull(random)
+            listOfNotNull(winner?.id)
         }
     }
 

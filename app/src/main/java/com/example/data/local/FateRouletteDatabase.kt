@@ -9,6 +9,8 @@ import androidx.room.RoomDatabase
     entities = [
         PlayerEntity::class,
         RouletteSliceEntity::class,
+        RouletteSetEntity::class,
+        ActiveRoundEntity::class,
         RoundRecordEntity::class,
         AppSettingsEntity::class
     ],

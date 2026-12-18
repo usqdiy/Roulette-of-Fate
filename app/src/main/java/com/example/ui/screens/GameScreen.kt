@@ -6,20 +6,19 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,9 +29,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Leaderboard
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +45,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,7 +55,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,14 +71,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.model.AppSettings
-import com.example.domain.model.ItemType
 import com.example.domain.model.Player
+import com.example.domain.model.RouletteSet
 import com.example.domain.model.RouletteSlice
+import com.example.domain.model.ScreenCorner
 import com.example.ui.components.ConfettiBurstOverlay
 import com.example.ui.components.MidnightArcadeBackground
-import com.example.ui.components.NoCandidatesDialog
 import com.example.ui.components.PlayersShopBottomSheet
 import com.example.ui.components.ResultCardDialog
+import com.example.ui.components.RouletteSetsDialog
 import com.example.ui.components.RouletteWheelBoard
 import com.example.ui.components.TargetPickerDialog
 import com.example.ui.theme.ArcadeLime
@@ -80,53 +87,51 @@ import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.MidnightSurfaceHigh
 import com.example.ui.theme.NumericFontFamily
 import com.example.ui.viewmodel.GamePhase
+import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.SpinGameState
 
 @Composable
 fun GameScreen(
     players: List<Player>,
     slices: List<RouletteSlice>,
+    savedSets: List<RouletteSet>,
     roundNumber: Int,
     settings: AppSettings,
     gameState: SpinGameState,
-    reduceMotion: Boolean,
+    gameFinished: Boolean,
+    viewModel: MainViewModel,
     onBack: () -> Unit,
     onOpenRankings: () -> Unit,
-    onEditSlices: () -> Unit,
-    onStartClick: () -> Unit,
-    onLeftCornerDown: () -> Unit,
-    onLeftCornerUp: () -> Unit,
-    onRightCornerDown: () -> Unit,
-    onRightCornerUp: () -> Unit,
-    onSliceBoundaryCrossed: () -> Unit,
-    onSpinComplete: (Float) -> Unit,
-    onUsePass: () -> Unit,
-    onOpenTargetPicker: () -> Unit,
-    onDismissTargetPicker: () -> Unit,
-    onSelectTargetPlayer: (Long) -> Unit,
-    onUseDouble: () -> Unit,
-    onConfirmRound: () -> Unit,
-    onBuyItemInShop: (Long, ItemType, (Boolean) -> Unit) -> Unit,
-    onConsumeNotice: () -> Unit
+    onOpenAward: () -> Unit,
+    onEditSlices: () -> Unit
 ) {
-    // Prevent accidental exit while spinning wheel or drawing winner name
+    // 결과가 나오기 전에는 뒤로 가기를 막는다.
     BackHandler(enabled = gameState.isBusy) {}
 
     var livePointerSliceIndex by remember { mutableIntStateOf(0) }
     var showShopSheet by remember { mutableStateOf(false) }
+    var showSets by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val reduceMotion = remember { viewModel.isReduceMotionEnabled() }
+
+    // 게임 화면에서는 화면이 저절로 꺼지지 않는다.
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
 
     LaunchedEffect(gameState.userNotice) {
         val notice = gameState.userNotice ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(notice)
-        onConsumeNotice()
+        viewModel.consumeNotice()
     }
 
     val currentPointerSlice = slices.getOrNull(livePointerSliceIndex.coerceIn(0, (slices.size - 1).coerceAtLeast(0)))
     val isLargeWheel = slices.size > 16
 
     MidnightArcadeBackground {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize().observeCorners(settings.cornerSizeDp, viewModel)) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -172,6 +177,18 @@ fun GameScreen(
                     Spacer(modifier = Modifier.weight(1f))
 
                     IconButton(
+                        onClick = { showSets = true },
+                        enabled = !gameState.isBusy,
+                        modifier = Modifier.testTag("game_sets_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Dashboard,
+                            contentDescription = stringResource(R.string.sets_title),
+                            tint = if (gameState.isBusy) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                            else MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                    IconButton(
                         onClick = onEditSlices,
                         enabled = !gameState.isBusy,
                         modifier = Modifier.testTag("game_edit_slices_button")
@@ -215,8 +232,8 @@ fun GameScreen(
                 if (currentPointerSlice != null) {
                     Surface(
                         modifier = Modifier
-                            .fillMaxWidth()
                             .widthIn(max = 520.dp)
+                            .fillMaxWidth()
                             .padding(horizontal = 20.dp)
                             .testTag("live_pointer_slice_banner"),
                         shape = RoundedCornerShape(22.dp),
@@ -265,14 +282,13 @@ fun GameScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.weight(0.5f))
-
                 // Hero Roulette Wheel
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
                         .widthIn(max = 460.dp)
-                        .padding(horizontal = 12.dp),
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     RouletteWheelBoard(
@@ -280,11 +296,11 @@ fun GameScreen(
                         startRotationDeg = gameState.wheelStartRotationDeg,
                         targetRotationDeg = gameState.wheelTargetRotationDeg,
                         durationMs = gameState.wheelAnimationDurationMs,
+                        spinning = gameState.phase == GamePhase.SPINNING_WHEEL,
                         spinSequenceToken = gameState.spinSequenceToken,
                         onPointerSliceChanged = { livePointerSliceIndex = it },
-                        onSliceBoundaryCrossed = onSliceBoundaryCrossed,
-                        onSpinComplete = onSpinComplete,
-                        modifier = Modifier.fillMaxWidth()
+                        onSliceBoundaryCrossed = viewModel::onWheelTick,
+                        onSpinComplete = viewModel::onWheelSpinFinished
                     )
 
                     // Dramatic name-cycling reveal overlay (cycles ALL names equally)
@@ -330,87 +346,36 @@ fun GameScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.weight(0.6f))
-
-                // Bottom action area with isolated silent 72dp corner trigger zones
-                Box(
+                val canSpin = players.count { !it.resting } >= 2 && slices.size >= 2
+                Button(
+                    onClick = if (gameFinished) onOpenAward else viewModel::startSpin,
+                    enabled = gameState.phase == GamePhase.IDLE && (gameFinished || canSpin),
                     modifier = Modifier
+                        .padding(horizontal = 92.dp)
+                        .padding(top = 4.dp, bottom = 20.dp)
+                        .widthIn(max = 260.dp)
                         .fillMaxWidth()
-                        .padding(bottom = 12.dp)
-                        .height(84.dp)
+                        .heightIn(min = 64.dp)
+                        .testTag("game_start_button"),
+                    shape = RoundedCornerShape(32.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        disabledContainerColor = MidnightSurfaceHigh,
+                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 ) {
-                    // Left-bottom silent zone (72dp, zero ripple/sound/vibration/color, no overlap with button or nav bar)
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .size(72.dp)
-                            .pointerInput(Unit) {
-                                awaitEachGesture {
-                                    awaitFirstDown(requireUnconsumed = false)
-                                    onLeftCornerDown()
-                                    try {
-                                        waitForUpOrCancellation()
-                                    } finally {
-                                        onLeftCornerUp()
-                                    }
-                                }
+                    Text(
+                        text = stringResource(
+                            when {
+                                gameState.isBusy -> R.string.game_spinning
+                                gameFinished -> R.string.game_open_award
+                                else -> R.string.game_start
                             }
+                        ),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontSize = 23.sp,
+                        maxLines = 1
                     )
-
-                    // Right-bottom silent zone (72dp, zero ripple/sound/vibration/color, no overlap with button or nav bar)
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .size(72.dp)
-                            .pointerInput(Unit) {
-                                awaitEachGesture {
-                                    awaitFirstDown(requireUnconsumed = false)
-                                    onRightCornerDown()
-                                    try {
-                                        waitForUpOrCancellation()
-                                    } finally {
-                                        onRightCornerUp()
-                                    }
-                                }
-                            }
-                    )
-
-                    // Primary Start Button (strictly separated from 72dp corners)
-                    Button(
-                        onClick = onStartClick,
-                        enabled = gameState.phase == GamePhase.IDLE && players.isNotEmpty() && slices.size >= 2,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .fillMaxWidth()
-                            .padding(horizontal = 88.dp)
-                            .widthIn(max = 260.dp)
-                            .height(64.dp)
-                            .testTag("game_start_button"),
-                        shape = RoundedCornerShape(30.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            disabledContainerColor = MidnightSurfaceHigh,
-                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    ) {
-                        if (gameState.phase == GamePhase.IDLE) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(28.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                        }
-                        Text(
-                            text = when (gameState.phase) {
-                                GamePhase.SPINNING_WHEEL, GamePhase.DRAWING_NAME -> stringResource(R.string.game_spinning)
-                                else -> stringResource(R.string.game_start)
-                            },
-                            style = MaterialTheme.typography.titleLarge,
-                            fontSize = 23.sp
-                        )
-                    }
                 }
             }
 
@@ -431,52 +396,93 @@ fun GameScreen(
         }
     }
 
-    // Winner Result Card
-    if (gameState.phase == GamePhase.RESULT_READY) {
-        val winner = players.firstOrNull { it.id == gameState.currentWinnerId }
-        val slice = gameState.selectedSlice
-        if (winner != null && slice != null) {
-            ResultCardDialog(
-                winner = winner,
-                slice = slice,
-                doubled = gameState.doubledThisRound,
-                settings = settings,
-                hasOtherPlayers = players.any { it.id != winner.id },
-                onUsePass = onUsePass,
-                onUseTarget = onOpenTargetPicker,
-                onUseDouble = onUseDouble,
-                onConfirm = onConfirmRound
+    val round = gameState.round
+    if (gameState.phase == GamePhase.RESULT_READY && round != null) {
+        ResultCardDialog(
+            round = round,
+            players = players,
+            settings = settings,
+            onUsePass = viewModel::usePassItem,
+            onUseTarget = { viewModel.showTargetPicker(true) },
+            onUseDouble = viewModel::useDoubleItem,
+            onSelectVictim = viewModel::selectVictim,
+            onRespin = viewModel::respin,
+            onConfirm = viewModel::confirmRound
+        )
+        val winnerId = round.singleWinnerId
+        if (gameState.showTargetPicker && winnerId != null) {
+            TargetPickerDialog(
+                players = players,
+                currentWinnerId = winnerId,
+                onSelect = viewModel::selectTargetPlayer,
+                onDismiss = { viewModel.showTargetPicker(false) }
             )
         }
     }
 
-    // Target Picker Dialog
-    if (gameState.showTargetPicker && gameState.currentWinnerId != null) {
-        TargetPickerDialog(
-            players = players,
-            currentWinnerId = gameState.currentWinnerId,
-            onSelect = onSelectTargetPlayer,
-            onDismiss = onDismissTargetPicker
-        )
-    }
-
-    // Round ended with no candidates left (everyone passed)
-    if (gameState.phase == GamePhase.ROUND_ENDED_NO_WINNER && gameState.selectedSlice != null) {
-        NoCandidatesDialog(
-            slice = gameState.selectedSlice,
-            onConfirm = onConfirmRound
-        )
-    }
-
-    // Players & Pre-round Shop Modal
     if (showShopSheet) {
         PlayersShopBottomSheet(
             players = players,
             settings = settings,
-            onBuyItem = { playerId, itemType ->
-                onBuyItemInShop(playerId, itemType) { }
-            },
+            onBuyItem = viewModel::buyItem,
+            onSetResting = viewModel::setResting,
             onDismiss = { showShopSheet = false }
         )
+    }
+
+    if (showSets) {
+        RouletteSetsDialog(
+            savedSets = savedSets,
+            onPick = viewModel::applySetToGame,
+            onDelete = viewModel::deleteSet,
+            onDismiss = { showSets = false }
+        )
+    }
+}
+
+/**
+ * 화면 네 모서리의 터치 위치만 지켜본다. 터치를 가로채지 않고 아무 반응도 그리지 않으므로
+ * 버튼은 평소처럼 눌리고 화면에는 변화가 없다. 시스템 막대 높이를 더해 기기마다 다른
+ * 하단 제스처 영역 위에서도 같은 크기로 눌린다.
+ */
+@Composable
+private fun Modifier.observeCorners(sizeDp: Int, viewModel: MainViewModel): Modifier {
+    val density = LocalDensity.current
+    val bottomInset = WindowInsets.navigationBars.getBottom(density)
+    val topInset = WindowInsets.statusBars.getTop(density)
+    return pointerInput(sizeDp, bottomInset, topInset) {
+        val zone = sizeDp.dp.toPx()
+        // 위쪽 모서리는 상단 버튼 줄 바로 아래에서 시작한다.
+        val topStart = topInset + 60.dp.toPx()
+        val owners = mutableMapOf<PointerId, ScreenCorner>()
+
+        fun cornerAt(x: Float, y: Float): ScreenCorner? {
+            val left = x <= zone
+            val right = x >= size.width - zone
+            val bottom = y >= size.height - bottomInset - zone
+            val top = y in topStart..(topStart + zone)
+            return when {
+                bottom && left -> ScreenCorner.BOTTOM_LEFT
+                bottom && right -> ScreenCorner.BOTTOM_RIGHT
+                top && left -> ScreenCorner.TOP_LEFT
+                top && right -> ScreenCorner.TOP_RIGHT
+                else -> null
+            }
+        }
+
+        awaitPointerEventScope {
+            while (true) {
+                awaitPointerEvent(PointerEventPass.Initial).changes.forEach { change ->
+                    if (change.changedToDownIgnoreConsumed()) {
+                        cornerAt(change.position.x, change.position.y)?.let {
+                            owners[change.id] = it
+                            viewModel.onCornerDown(it)
+                        }
+                    } else if (change.changedToUpIgnoreConsumed()) {
+                        owners.remove(change.id)?.let(viewModel::onCornerUp)
+                    }
+                }
+            }
+        }
     }
 }

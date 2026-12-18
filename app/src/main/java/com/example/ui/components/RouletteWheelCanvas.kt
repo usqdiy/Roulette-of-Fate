@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -25,36 +26,46 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.res.ResourcesCompat
+import com.example.R
 import com.example.domain.SpinEngine
 import com.example.domain.model.RouletteSlice
 import com.example.ui.theme.ArcadeLime
 import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.MidnightOutline
 import com.example.ui.theme.MidnightSurfaceHigh
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 private val SpinDecelerateEasing = CubicBezierEasing(0.10f, 0.90f, 0.16f, 1.0f)
 
+/**
+ * 룰렛 판. 판은 한 번만 그리고 회전은 그래픽 레이어가 맡으므로 칸이 100개여도 부드럽게 돈다.
+ * [spinning]이 아닐 때는 멈춘 각도만 보여 주어, 화면을 다시 열어도 저절로 돌지 않는다.
+ */
 @Composable
 fun RouletteWheelBoard(
     slices: List<RouletteSlice>,
     startRotationDeg: Float,
     targetRotationDeg: Float,
     durationMs: Int,
+    spinning: Boolean,
     spinSequenceToken: Int,
     onPointerSliceChanged: (Int) -> Unit,
     onSliceBoundaryCrossed: () -> Unit,
-    onSpinComplete: (Float) -> Unit,
+    onSpinComplete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val wheelRotation = remember { Animatable(0f) }
+    val wheelRotation = remember { Animatable(if (spinning) startRotationDeg else targetRotationDeg) }
     val pointerBounce = remember { Animatable(0f) }
-    val lastSliceIndex = remember { mutableListOf(-1) }
+    val scope = rememberCoroutineScope()
 
     val sliceColors = remember(slices) {
         slices.map { Color(it.colorHex) }
@@ -64,67 +75,50 @@ fun RouletteWheelBoard(
             if (color.luminance() > 0.42f) Color(0xFF0C1226) else Color(0xFFFFFFFF)
         }
     }
+    val wheelFont = LocalContext.current.let { context ->
+        remember(context) {
+            runCatching { ResourcesCompat.getFont(context, R.font.do_hyeon) }.getOrNull() ?: android.graphics.Typeface.DEFAULT_BOLD
+        }
+    }
     val paintText = remember {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = android.graphics.Paint.Align.RIGHT
-            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            typeface = wheelFont
         }
     }
     val paintNumber = remember {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = android.graphics.Paint.Align.CENTER
-            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            typeface = wheelFont
         }
     }
 
-    LaunchedEffect(slices.size) {
-        if (slices.isNotEmpty()) {
-            val idx = SpinEngine.sliceIndexAtRotation(wheelRotation.value, slices.size)
-            lastSliceIndex[0] = idx
-            onPointerSliceChanged(idx)
+    LaunchedEffect(spinSequenceToken, spinning, slices.size) {
+        if (slices.isEmpty()) return@LaunchedEffect
+        if (!spinning) {
+            wheelRotation.snapTo(targetRotationDeg)
+            onPointerSliceChanged(SpinEngine.sliceIndexAtRotation(targetRotationDeg, slices.size))
+            return@LaunchedEffect
         }
-    }
-
-    LaunchedEffect(spinSequenceToken) {
-        if (spinSequenceToken == 0 || slices.isEmpty()) return@LaunchedEffect
 
         wheelRotation.snapTo(startRotationDeg)
-        lastSliceIndex[0] = SpinEngine.sliceIndexAtRotation(startRotationDeg, slices.size)
-
-        wheelRotation.animateTo(
-            targetValue = targetRotationDeg,
-            animationSpec = tween(
-                durationMillis = durationMs,
-                easing = SpinDecelerateEasing
-            )
-        ) {
-            val currentIdx = SpinEngine.sliceIndexAtRotation(value, slices.size)
-            if (currentIdx != lastSliceIndex[0]) {
-                lastSliceIndex[0] = currentIdx
-                onPointerSliceChanged(currentIdx)
+        var lastIndex = SpinEngine.sliceIndexAtRotation(startRotationDeg, slices.size)
+        wheelRotation.animateTo(targetRotationDeg, tween(durationMs, easing = SpinDecelerateEasing)) {
+            val index = SpinEngine.sliceIndexAtRotation(value, slices.size)
+            if (index != lastIndex) {
+                lastIndex = index
+                onPointerSliceChanged(index)
                 onSliceBoundaryCrossed()
-                pointerBounce.updateBounds(-18f, 18f)
+                scope.launch {
+                    pointerBounce.snapTo(-14f)
+                    pointerBounce.animateTo(
+                        0f,
+                        spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessHigh)
+                    )
+                }
             }
         }
-        onPointerSliceChanged(SpinEngine.sliceIndexAtRotation(wheelRotation.value, slices.size))
-        onSpinComplete(wheelRotation.value)
-    }
-
-    // Separate spring kick on pointer when slice boundary passes
-    val currentPointerSlice = if (slices.isNotEmpty()) {
-        SpinEngine.sliceIndexAtRotation(wheelRotation.value, slices.size)
-    } else 0
-
-    LaunchedEffect(currentPointerSlice, spinSequenceToken) {
-        if (spinSequenceToken == 0) return@LaunchedEffect
-        pointerBounce.snapTo(-14f)
-        pointerBounce.animateTo(
-            targetValue = 0f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessHigh
-            )
-        )
+        onSpinComplete()
     }
 
     Box(
@@ -141,13 +135,6 @@ fun RouletteWheelBoard(
 
             val radius = size.minDimension / 2f
             val center = Offset(size.width / 2f, size.height / 2f)
-            val wheelDiameter = radius * 1.92f
-            val wheelRadius = wheelDiameter / 2f
-            val topLeft = Offset(center.x - wheelRadius, center.y - wheelRadius)
-            val arcSize = Size(wheelDiameter, wheelDiameter)
-            val sliceCount = slices.size
-            val sweepAngle = 360f / sliceCount.toFloat()
-            val showLabels = sliceCount <= 16
 
             // Ambient outer rim glow
             drawCircle(
@@ -173,8 +160,27 @@ fun RouletteWheelBoard(
                 style = Stroke(width = 3.dp.toPx())
             )
 
-            // Rotating wheel group
-            rotate(degrees = wheelRotation.value, pivot = center) {
+        }
+
+        // 회전하는 판
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 18.dp, start = 10.dp, end = 10.dp, bottom = 10.dp)
+                .graphicsLayer { rotationZ = wheelRotation.value }
+        ) {
+            if (slices.isEmpty()) return@Canvas
+
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val wheelDiameter = size.minDimension * 0.96f
+            val wheelRadius = wheelDiameter / 2f
+            val topLeft = Offset(center.x - wheelRadius, center.y - wheelRadius)
+            val arcSize = Size(wheelDiameter, wheelDiameter)
+            val sliceCount = slices.size
+            val sweepAngle = 360f / sliceCount
+            val showLabels = sliceCount <= 16
+
+            run {
                 for (i in 0 until sliceCount) {
                     val startAngle = -90f + i * sweepAngle
                     drawArc(
@@ -297,6 +303,17 @@ fun RouletteWheelBoard(
                     )
                 }
             }
+
+        }
+
+        // 가운데 장식
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 18.dp, start = 10.dp, end = 10.dp, bottom = 10.dp)
+        ) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val wheelRadius = size.minDimension * 0.48f
 
             // Inner wheel rim ring
             drawCircle(

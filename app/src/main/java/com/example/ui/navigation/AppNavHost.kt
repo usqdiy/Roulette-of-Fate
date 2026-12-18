@@ -3,19 +3,21 @@ package com.example.ui.navigation
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.ui.screens.AwardScreen
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.PlayerSetupScreen
 import com.example.ui.screens.RankingScreen
 import com.example.ui.screens.RouletteSetupScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.screens.TrickTargetScreen
+import com.example.ui.screens.SeatSetupScreen
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.SetupFlowMode
 
@@ -26,7 +28,8 @@ object Routes {
     const val GAME = "game"
     const val RANKINGS = "rankings"
     const val SETTINGS = "settings"
-    const val HIDDEN_TARGET = "target_select"
+    const val AWARD = "award"
+    const val SEATS = "seats"
 }
 
 @Composable
@@ -42,6 +45,12 @@ fun AppNavHost(
     val playerDrafts by viewModel.playerDrafts.collectAsStateWithLifecycle()
     val sliceDrafts by viewModel.sliceDrafts.collectAsStateWithLifecycle()
     val gameState by viewModel.gameState.collectAsStateWithLifecycle()
+    val savedSets by viewModel.savedSets.collectAsStateWithLifecycle()
+    val gameFinished by viewModel.gameFinished.collectAsStateWithLifecycle()
+
+    LaunchedEffect(navController) {
+        viewModel.openAward.collect { navController.navigate(Routes.AWARD) { launchSingleTop = true } }
+    }
 
     val hasValidSavedGame = settings.hasSavedGame && players.isNotEmpty() && slices.size >= 2
     val nextRoundNumber = (roundRecords.maxOfOrNull { it.roundNumber } ?: 0) + 1
@@ -71,8 +80,8 @@ fun AppNavHost(
                 onOpenSettings = {
                     navController.navigate(Routes.SETTINGS)
                 },
-                onOpenHiddenTarget = {
-                    navController.navigate(Routes.HIDDEN_TARGET)
+                onLogoHeld = {
+                    navController.navigate(Routes.SEATS) { launchSingleTop = true }
                 }
             )
         }
@@ -102,13 +111,8 @@ fun AppNavHost(
             RouletteSetupScreen(
                 slices = sliceDrafts,
                 isEditOnlyMode = setupMode == SetupFlowMode.EDIT_SLICES,
-                onAddSlice = viewModel::addSliceDraft,
-                onUpdateSlice = viewModel::updateSliceDraft,
-                onDeleteSlice = viewModel::removeSliceDraft,
-                onMoveUp = viewModel::moveSliceDraftUp,
-                onMoveDown = viewModel::moveSliceDraftDown,
-                onBulkAppend = viewModel::appendBulkSlices,
-                onResetDefault = viewModel::resetSlicesToDefault,
+                savedSets = savedSets,
+                viewModel = viewModel,
                 onBack = { navController.popBackStack() },
                 onSaveAndStart = {
                     viewModel.saveSetupAndStart {
@@ -128,35 +132,19 @@ fun AppNavHost(
             GameScreen(
                 players = players,
                 slices = slices,
+                savedSets = savedSets,
                 roundNumber = nextRoundNumber,
                 settings = settings,
                 gameState = gameState,
-                reduceMotion = viewModel.isReduceMotionEnabled(),
-                onBack = {
-                    navController.popBackStack(Routes.HOME, inclusive = false)
-                },
-                onOpenRankings = {
-                    navController.navigate(Routes.RANKINGS)
-                },
+                gameFinished = gameFinished,
+                viewModel = viewModel,
+                onBack = { navController.popBackStack(Routes.HOME, inclusive = false) },
+                onOpenRankings = { navController.navigate(Routes.RANKINGS) },
+                onOpenAward = { navController.navigate(Routes.AWARD) },
                 onEditSlices = {
                     viewModel.beginEditSlicesSetup()
                     navController.navigate(Routes.ROULETTE_SETUP)
-                },
-                onStartClick = viewModel::startSpinFromButton,
-                onLeftCornerDown = viewModel::onLeftCornerDown,
-                onLeftCornerUp = viewModel::onLeftCornerUp,
-                onRightCornerDown = viewModel::onRightCornerDown,
-                onRightCornerUp = viewModel::onRightCornerUp,
-                onSliceBoundaryCrossed = viewModel::onWheelSliceTick,
-                onSpinComplete = viewModel::onWheelSpinFinished,
-                onUsePass = viewModel::usePassItem,
-                onOpenTargetPicker = viewModel::openTargetPicker,
-                onDismissTargetPicker = viewModel::dismissTargetPicker,
-                onSelectTargetPlayer = viewModel::selectTargetPlayer,
-                onUseDouble = viewModel::useDoubleItem,
-                onConfirmRound = viewModel::confirmCurrentRound,
-                onBuyItemInShop = viewModel::buyItemForPlayer,
-                onConsumeNotice = viewModel::consumeNotice
+                }
             )
         }
 
@@ -165,6 +153,7 @@ fun AppNavHost(
                 players = players,
                 roundRecords = roundRecords,
                 onBack = { navController.popBackStack() },
+                onOpenAward = { navController.navigate(Routes.AWARD) },
                 onResetGame = {
                     viewModel.resetEntireGame {
                         navController.navigate(Routes.HOME) {
@@ -179,7 +168,7 @@ fun AppNavHost(
             SettingsScreen(
                 settings = settings,
                 hasSavedGame = hasValidSavedGame,
-                onSave = viewModel::saveSettings,
+                onUpdate = viewModel::updateSettings,
                 onEditPlayers = {
                     viewModel.beginEditPlayersSetup()
                     navController.navigate(Routes.PLAYER_SETUP)
@@ -192,15 +181,32 @@ fun AppNavHost(
             )
         }
 
-        composable(Routes.HIDDEN_TARGET) {
-            TrickTargetScreen(
+        composable(Routes.AWARD) {
+            AwardScreen(
                 players = players,
-                selectedPlayerId = settings.trickTargetPlayerId,
-                onSelectPlayer = { playerId ->
-                    viewModel.setTrickTargetPlayer(playerId)
-                    navController.popBackStack()
+                settings = settings,
+                roundCount = roundRecords.size,
+                reduceMotion = viewModel.isReduceMotionEnabled(),
+                onContinue = {
+                    // 종료 조건을 채워 열린 시상식이면 조건을 넘기고 게임을 이어간다.
+                    if (gameFinished) viewModel.continueAfterEnd { navController.popBackStack() }
+                    else navController.popBackStack()
                 },
-                onBack = { navController.popBackStack() }
+                onRestart = {
+                    viewModel.restartWithSamePlayers {
+                        navController.navigate(Routes.GAME) { popUpTo(Routes.HOME) }
+                    }
+                },
+                onHome = { navController.popBackStack(Routes.HOME, inclusive = false) }
+            )
+        }
+
+        composable(Routes.SEATS) {
+            SeatSetupScreen(
+                players = players,
+                settings = settings,
+                onUpdate = viewModel::updateSettings,
+                onBack = { navController.popBackStack(Routes.HOME, inclusive = false) }
             )
         }
     }

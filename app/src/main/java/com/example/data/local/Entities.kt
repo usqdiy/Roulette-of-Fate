@@ -1,7 +1,11 @@
 package com.example.data.local
 
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.example.domain.model.AppSettings
+import com.example.domain.model.SliceType
+import com.example.domain.model.SpinMode
 
 @Entity(tableName = "players")
 data class PlayerEntity(
@@ -9,21 +13,31 @@ data class PlayerEntity(
     val seatIndex: Int,
     val name: String,
     val colorHex: Long,
-    val score: Int = 0,
-    val coins: Int = 0,
-    val passCount: Int = 0,
-    val targetCount: Int = 0,
-    val doubleCount: Int = 0
+    val score: Int,
+    val coins: Int,
+    val passCount: Int,
+    val targetCount: Int,
+    val doubleCount: Int,
+    val resting: Boolean
 )
 
+/** setId가 0이면 지금 게임에서 쓰는 룰렛, 그 외에는 저장된 세트에 속한 칸이다. */
 @Entity(tableName = "slices")
 data class RouletteSliceEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val setId: Long,
     val orderIndex: Int,
     val label: String,
     val score: Int,
     val coins: Int,
-    val colorHex: Long
+    val colorHex: Long,
+    val type: SliceType
+)
+
+@Entity(tableName = "roulette_sets")
+data class RouletteSetEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String
 )
 
 @Entity(tableName = "round_records")
@@ -31,21 +45,34 @@ data class RoundRecordEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val roundNumber: Int,
     val winnerName: String?,
+    val victimName: String?,
     val sliceLabel: String,
+    val sliceType: SliceType,
     val finalScore: Int,
     val finalCoins: Int,
     val doubled: Boolean,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long
+)
+
+@Entity(tableName = "active_round")
+data class ActiveRoundEntity(
+    @PrimaryKey val id: Int = 1,
+    val label: String,
+    val score: Int,
+    val coins: Int,
+    val colorHex: Long,
+    val type: SliceType,
+    val orderIndex: Int,
+    val winnerIds: String,
+    val mode: SpinMode,
+    val excludedIds: String,
+    val doubled: Boolean,
+    val victimId: Long?,
+    val stopAngle: Float
 )
 
 @Entity(tableName = "app_settings")
 data class AppSettingsEntity(
     @PrimaryKey val id: Int = 1,
-    val soundEnabled: Boolean = true,
-    val vibrationEnabled: Boolean = true,
-    val passPrice: Int = 30,
-    val targetPrice: Int = 50,
-    val doublePrice: Int = 20,
-    val trickTargetPlayerId: Long? = null,
-    val hasSavedGame: Boolean = false
+    @Embedded val value: AppSettings
 )

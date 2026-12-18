@@ -69,7 +69,7 @@ fun HomeScreen(
     onContinueGame: () -> Unit,
     onOpenRankings: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenHiddenTarget: () -> Unit
+    onLogoHeld: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
 
@@ -114,7 +114,7 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.weight(0.7f))
 
-            // App logo emblem — silently opens target selector after 3s continuous hold (zero feedback)
+            // App logo emblem — 3초 동안 누르고 있으면 반응 없이 설정 화면이 열린다
             Box(
                 modifier = Modifier
                     .size(216.dp)
@@ -132,7 +132,7 @@ fun HomeScreen(
                             val timerJob: Job = scope.launch {
                                 delay(3000L)
                                 triggered = true
-                                onOpenHiddenTarget()
+                                onLogoHeld()
                             }
                             waitForUpOrCancellation()
                             if (!triggered) {

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,8 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -29,7 +28,6 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MonetizationOn
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -42,7 +40,6 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,7 +48,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -59,9 +55,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.domain.GameRules
 import com.example.domain.model.Player
 import com.example.domain.model.RoundRecord
+import com.example.domain.model.SliceType
+import com.example.ui.components.ConfirmDialog
 import com.example.ui.components.MidnightArcadeBackground
+import com.example.ui.components.PlayerBadge
 import com.example.ui.theme.ArcadeCoral
 import com.example.ui.theme.ArcadeGold
 import com.example.ui.theme.ArcadeLime
@@ -75,18 +75,13 @@ fun RankingScreen(
     players: List<Player>,
     roundRecords: List<RoundRecord>,
     onBack: () -> Unit,
+    onOpenAward: () -> Unit,
     onResetGame: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var showResetDialog by remember { mutableStateOf(false) }
 
-    val sortedPlayers = remember(players) {
-        players.sortedWith(
-            compareByDescending<Player> { it.score }
-                .thenByDescending { it.coins }
-                .thenBy { it.seatIndex }
-        )
-    }
+    val rankedPlayers = remember(players) { GameRules.ranked(players) }
 
     MidnightArcadeBackground {
         Column(
@@ -157,18 +152,18 @@ fun RankingScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(bottom = 16.dp)
                     ) {
-                        itemsIndexed(sortedPlayers, key = { _, p -> p.id }) { index, player ->
-                            val rankColor = when (index) {
-                                0 -> ArcadeGold
-                                1 -> Color(0xFFD0D8F0)
-                                2 -> Color(0xFFE09F6D)
+                        items(rankedPlayers, key = { it.second.id }) { (rank, player) ->
+                            val rankColor = when (rank) {
+                                1 -> ArcadeGold
+                                2 -> Color(0xFFD0D8F0)
+                                3 -> Color(0xFFE09F6D)
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(20.dp),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = if (index == 0) MidnightSurfaceHigh else MidnightSurface
+                                    containerColor = if (rank == 1) MidnightSurfaceHigh else MidnightSurface
                                 )
                             ) {
                                 Row(
@@ -181,16 +176,16 @@ fun RankingScreen(
                                         modifier = Modifier.width(42.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (index < 3) {
+                                        if (rank <= 3) {
                                             Icon(
                                                 imageVector = Icons.Rounded.EmojiEvents,
-                                                contentDescription = stringResource(R.string.ranking_rank_number, index + 1),
+                                                contentDescription = stringResource(R.string.ranking_rank_number, rank),
                                                 tint = rankColor,
                                                 modifier = Modifier.size(28.dp)
                                             )
                                         } else {
                                             Text(
-                                                text = "${index + 1}",
+                                                text = "$rank",
                                                 style = MaterialTheme.typography.titleLarge.copy(
                                                     fontFamily = NumericFontFamily,
                                                     fontWeight = FontWeight.Bold
@@ -200,26 +195,11 @@ fun RankingScreen(
                                         }
                                     }
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(player.colorHex)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "${player.seatIndex + 1}",
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontFamily = NumericFontFamily,
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = Color(0xFF0C1226)
-                                        )
-                                    }
+                                    PlayerBadge(player)
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = player.name,
+                                                text = if (player.resting) stringResource(R.string.rest_name, player.name) else player.name,
                                             style = MaterialTheme.typography.titleMedium,
                                             color = MaterialTheme.colorScheme.onBackground,
                                             maxLines = 1,
@@ -241,7 +221,7 @@ fun RankingScreen(
                                             if (player.passCount > 0 || player.targetCount > 0 || player.doubleCount > 0) {
                                                 Spacer(modifier = Modifier.width(10.dp))
                                                 Text(
-                                                    text = "P${player.passCount} · T${player.targetCount} · D${player.doubleCount}",
+                                                    text = stringResource(R.string.ranking_items, player.passCount, player.targetCount, player.doubleCount),
                                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = NumericFontFamily),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -317,11 +297,18 @@ fun RankingScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Text(
-                                                    text = record.winnerName ?: stringResource(R.string.ranking_no_winner),
+                                                    text = when {
+                                                        record.sliceType == SliceType.ALL && record.winnerName != null ->
+                                                            stringResource(R.string.result_everyone)
+                                                        record.victimName != null ->
+                                                            stringResource(R.string.ranking_stole, record.winnerName.orEmpty(), record.victimName)
+                                                        else -> record.winnerName ?: stringResource(R.string.ranking_no_winner)
+                                                    },
                                                     style = MaterialTheme.typography.titleMedium,
                                                     color = MaterialTheme.colorScheme.onBackground,
                                                     maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
                                                 )
                                                 if (record.doubled) {
                                                     Spacer(modifier = Modifier.width(6.dp))
@@ -357,7 +344,7 @@ fun RankingScreen(
                                                     color = if (record.finalScore >= 0) ArcadeLime else ArcadeCoral
                                                 )
                                                 Text(
-                                                    text = "+${record.finalCoins}C",
+                                                    text = stringResource(R.string.coins_plus, record.finalCoins),
                                                     style = MaterialTheme.typography.labelMedium.copy(fontFamily = NumericFontFamily),
                                                     color = ArcadeGold
                                                 )
@@ -376,18 +363,27 @@ fun RankingScreen(
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.background.copy(alpha = 0.94f)
             ) {
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 14.dp),
-                    contentAlignment = Alignment.Center
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Button(
+                        onClick = onOpenAward,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 54.dp)
+                            .testTag("ranking_award_button"),
+                        shape = RoundedCornerShape(24.dp)
+                    ) {
+                        Text(stringResource(R.string.award_open), style = MaterialTheme.typography.titleMedium)
+                    }
                     OutlinedButton(
                         onClick = { showResetDialog = true },
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 600.dp)
-                            .height(54.dp)
+                            .weight(1f)
+                            .heightIn(min = 54.dp)
                             .testTag("ranking_reset_game_button"),
                         shape = RoundedCornerShape(24.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = ArcadeCoral)
@@ -409,42 +405,13 @@ fun RankingScreen(
     }
 
     if (showResetDialog) {
-        AlertDialog(
-            onDismissRequest = { showResetDialog = false },
-            containerColor = MidnightSurfaceHigh,
-            title = {
-                Text(
-                    text = stringResource(R.string.ranking_reset_confirm_title),
-                    style = MaterialTheme.typography.headlineMedium
-                )
-            },
-            text = {
-                Text(
-                    text = stringResource(R.string.ranking_reset_confirm_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showResetDialog = false
-                        onResetGame()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ArcadeCoral,
-                        contentColor = Color(0xFF0C1226)
-                    ),
-                    modifier = Modifier.testTag("ranking_reset_confirm_button")
-                ) {
-                    Text(stringResource(R.string.action_reset))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showResetDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
+        ConfirmDialog(
+            title = stringResource(R.string.ranking_reset_confirm_title),
+            body = stringResource(R.string.ranking_reset_confirm_body),
+            confirmLabel = stringResource(R.string.action_reset),
+            onConfirm = onResetGame,
+            onDismiss = { showResetDialog = false },
+            danger = true
         )
     }
 }

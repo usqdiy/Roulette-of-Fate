@@ -1,61 +1,57 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.os.SystemClock
 import android.provider.Settings
+import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.data.local.FateRouletteDatabase
 import com.example.data.repository.GameRepository
+import com.example.domain.GameRules
 import com.example.domain.SpinEngine
 import com.example.domain.SpinInput
-import com.example.domain.SpinResult
+import com.example.domain.model.ActiveRound
 import com.example.domain.model.AppSettings
 import com.example.domain.model.ItemType
 import com.example.domain.model.Player
+import com.example.domain.model.RouletteSet
 import com.example.domain.model.RouletteSlice
 import com.example.domain.model.RoundRecord
+import com.example.domain.model.ScreenCorner
+import com.example.domain.model.SliceType
 import com.example.domain.model.SpinMode
 import com.example.util.ArcadeFeedback
 import com.example.util.DefaultData
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
-enum class SetupFlowMode {
-    NEW_GAME,
-    EDIT_PLAYERS,
-    EDIT_SLICES
-}
+enum class SetupFlowMode { NEW_GAME, EDIT_PLAYERS, EDIT_SLICES }
 
-enum class GamePhase {
-    IDLE,
-    SPINNING_WHEEL,
-    DRAWING_NAME,
-    RESULT_READY,
-    ROUND_ENDED_NO_WINNER
-}
+enum class GamePhase { IDLE, SPINNING_WHEEL, DRAWING_NAME, RESULT_READY }
 
-data class PlayerDraft(
-    val seatIndex: Int,
-    val name: String,
-    val colorHex: Long
-)
+data class PlayerDraft(val seatIndex: Int, val name: String, val colorHex: Long)
 
 data class SpinGameState(
     val phase: GamePhase = GamePhase.IDLE,
-    val wheelTargetRotationDeg: Float = 0f,
     val wheelStartRotationDeg: Float = 0f,
-    val wheelAnimationDurationMs: Int = 5000,
+    val wheelTargetRotationDeg: Float = 0f,
+    val wheelAnimationDurationMs: Int = 4900,
     val spinSequenceToken: Int = 0,
-    val selectedSlice: RouletteSlice? = null,
-    val currentWinnerId: Long? = null,
+    val round: ActiveRound? = null,
     val drawDisplayName: String = "",
-    val doubledThisRound: Boolean = false,
     val confettiToken: Int = 0,
     val showTargetPicker: Boolean = false,
     val userNotice: String? = null
@@ -65,579 +61,458 @@ data class SpinGameState(
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
-    private val database = FateRouletteDatabase.getInstance(application)
-    private val repository = GameRepository(database.dao())
+    private val repository = GameRepository(FateRouletteDatabase.getInstance(application))
     private val spinEngine = SpinEngine()
-    val feedback = ArcadeFeedback(application)
+    private val feedback = ArcadeFeedback(application)
 
-    val players: StateFlow<List<Player>> = repository.players
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val players: StateFlow<List<Player>> = repository.players.eager(emptyList())
+    val slices: StateFlow<List<RouletteSlice>> = repository.slices.eager(emptyList())
+    val savedSets: StateFlow<List<RouletteSet>> = repository.savedSets.eager(emptyList())
+    val roundRecords: StateFlow<List<RoundRecord>> = repository.roundRecords.eager(emptyList())
+    val settings: StateFlow<AppSettings> = repository.settings.eager(AppSettings())
 
-    val slices: StateFlow<List<RouletteSlice>> = repository.slices
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    /** 종료 조건을 채웠고 아직 "계속하기"를 고르지 않은 상태 */
+    val gameFinished: StateFlow<Boolean> =
+        combine(repository.players, repository.roundRecords, repository.settings) { p, r, s ->
+            !s.endDismissed && GameRules.isEndReached(s, p, r.size)
+        }.eager(false)
 
-    val roundRecords: StateFlow<List<RoundRecord>> = repository.roundRecords
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val settings: StateFlow<AppSettings> = repository.settings
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings())
+    private val _openAward = Channel<Unit>(Channel.CONFLATED)
+    val openAward: Flow<Unit> = _openAward.receiveAsFlow()
 
     private val _setupFlowMode = MutableStateFlow(SetupFlowMode.NEW_GAME)
     val setupFlowMode: StateFlow<SetupFlowMode> = _setupFlowMode.asStateFlow()
 
-    private val _playerDrafts = MutableStateFlow<List<PlayerDraft>>(initialPlayerDrafts(4))
+    private val _playerDrafts = MutableStateFlow(initialPlayerDrafts(4))
     val playerDrafts: StateFlow<List<PlayerDraft>> = _playerDrafts.asStateFlow()
 
-    private val _sliceDrafts = MutableStateFlow<List<RouletteSlice>>(DefaultData.defaultSlices())
+    private val _sliceDrafts = MutableStateFlow(DefaultData.defaultSlices())
     val sliceDrafts: StateFlow<List<RouletteSlice>> = _sliceDrafts.asStateFlow()
 
     private val _gameState = MutableStateFlow(SpinGameState())
     val gameState: StateFlow<SpinGameState> = _gameState.asStateFlow()
 
-    // Volatile, per-round hidden trigger state — never persisted, never exposed to UI or records.
-    private var leftCornerPressed = false
-    private var rightCornerPressed = false
-    private var leftCornerLastDownMs = 0L
-    private var rightCornerLastDownMs = 0L
-    private var leftCornerConsumed = false
-    private var rightCornerConsumed = false
+    /** 저장 작업이 끝나기 전에 같은 버튼이 다시 눌리는 것을 막는다. */
+    private var working = true
 
-    private var activeRoundMode: SpinMode = SpinMode.NORMAL
-    private var excludedPlayerIdsForRound: Set<Long> = emptySet()
-    private var lastWheelRotationDeg: Float = 0f
-    private var pendingSpinResult: SpinResult? = null
-
-    fun isReduceMotionEnabled(): Boolean {
-        return try {
-            val scale = Settings.Global.getFloat(
-                getApplication<Application>().contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            )
-            scale <= 0f
-        } catch (_: Throwable) {
-            false
+    init {
+        // 앱이 꺼지기 전에 끝내지 못한 라운드가 있으면 결과 카드부터 이어간다.
+        viewModelScope.launch {
+            repository.activeRound()?.let { round ->
+                _gameState.value = SpinGameState(
+                    phase = GamePhase.RESULT_READY,
+                    wheelStartRotationDeg = round.stopAngle,
+                    wheelTargetRotationDeg = round.stopAngle,
+                    round = round
+                )
+            }
+            working = false
         }
     }
 
-    // ---- Setup flow ----
+    private fun <T> Flow<T>.eager(initial: T): StateFlow<T> =
+        stateIn(viewModelScope, SharingStarted.Eagerly, initial)
+
+    /** 한 번에 하나씩만 실행한다. */
+    private fun work(block: suspend () -> Unit) {
+        if (working) return
+        working = true
+        viewModelScope.launch {
+            try {
+                block()
+            } finally {
+                working = false
+            }
+        }
+    }
+
+    fun isReduceMotionEnabled(): Boolean = Settings.Global.getFloat(
+        getApplication<Application>().contentResolver,
+        Settings.Global.ANIMATOR_DURATION_SCALE,
+        1f
+    ) <= 0f
+
+    // ---- 인원 설정 ----
 
     fun beginNewGameSetup() {
         _setupFlowMode.value = SetupFlowMode.NEW_GAME
-        _playerDrafts.value = initialPlayerDrafts(4)
-        _sliceDrafts.value = DefaultData.defaultSlices()
+        // 지난 게임의 이름과 룰렛을 그대로 불러와 다시 입력하지 않게 한다.
+        _playerDrafts.value = currentPlayerDrafts()
+        _sliceDrafts.value = slices.value.ifEmpty { DefaultData.defaultSlices() }
     }
 
     fun beginEditPlayersSetup() {
         _setupFlowMode.value = SetupFlowMode.EDIT_PLAYERS
-        val current = players.value
-        _playerDrafts.value = if (current.isNotEmpty()) {
-            current.mapIndexed { idx, p ->
-                PlayerDraft(seatIndex = idx, name = p.name, colorHex = p.colorHex)
-            }
-        } else {
-            initialPlayerDrafts(4)
-        }
+        _playerDrafts.value = currentPlayerDrafts()
     }
 
     fun beginEditSlicesSetup() {
         _setupFlowMode.value = SetupFlowMode.EDIT_SLICES
-        val current = slices.value
-        _sliceDrafts.value = if (current.isNotEmpty()) current else DefaultData.defaultSlices()
+        _sliceDrafts.value = slices.value.ifEmpty { DefaultData.defaultSlices() }
     }
 
+    private fun currentPlayerDrafts(): List<PlayerDraft> =
+        players.value.map { p ->
+            val automatic = p.name == autoName(p.seatIndex)
+            PlayerDraft(p.seatIndex, if (automatic) "" else p.name, p.colorHex)
+        }.ifEmpty { initialPlayerDrafts(4) }
+
     fun setPlayerCount(targetCount: Int) {
-        val clamped = targetCount.coerceIn(SpinEngine.MIN_PLAYERS, SpinEngine.MAX_PLAYERS)
+        val count = targetCount.coerceIn(SpinEngine.MIN_PLAYERS, SpinEngine.MAX_PLAYERS)
         _playerDrafts.update { list ->
-            when {
-                clamped > list.size -> {
-                    list + (list.size until clamped).map { idx ->
-                        PlayerDraft(
-                            seatIndex = idx,
-                            name = "",
-                            colorHex = DefaultData.playerColorForSeat(idx)
-                        )
-                    }
-                }
-                clamped < list.size -> list.take(clamped)
-                else -> list
-            }
+            list.take(count) + initialPlayerDrafts(count).drop(list.size)
         }
     }
 
     fun updatePlayerDraftName(seatIndex: Int, name: String) {
-        val sanitized = name.take(16)
         _playerDrafts.update { list ->
-            list.map { if (it.seatIndex == seatIndex) it.copy(name = sanitized) else it }
+            list.map { if (it.seatIndex == seatIndex) it.copy(name = name.take(16)) else it }
         }
     }
 
+    private fun autoName(seatIndex: Int) =
+        getApplication<Application>().getString(R.string.player_name_placeholder, seatIndex + 1)
+
+    private fun resolvedPlayers(drafts: List<PlayerDraft>): List<Player> = drafts.mapIndexed { i, d ->
+        Player(seatIndex = i, name = d.name.trim().ifEmpty { autoName(i) }, colorHex = d.colorHex)
+    }
+
     fun findDuplicatePlayerName(drafts: List<PlayerDraft>): String? {
-        val resolvedNames = drafts.mapIndexed { idx, d ->
-            d.name.trim().ifEmpty { "플레이어 ${idx + 1}" }
-        }
         val seen = mutableSetOf<String>()
-        for (name in resolvedNames) {
-            if (!seen.add(name)) return name
-        }
-        return null
+        return resolvedPlayers(drafts).firstOrNull { !seen.add(it.name) }?.name
     }
 
     fun commitPlayerDrafts(onComplete: () -> Unit) {
         val drafts = _playerDrafts.value
         if (findDuplicatePlayerName(drafts) != null) return
-
-        val resolvedPlayers = drafts.mapIndexed { idx, d ->
-            Player(
-                seatIndex = idx,
-                name = d.name.trim().ifEmpty { "플레이어 ${idx + 1}" },
-                colorHex = d.colorHex
-            )
-        }
-
-        if (_setupFlowMode.value == SetupFlowMode.EDIT_PLAYERS) {
-            viewModelScope.launch {
-                repository.updatePlayersKeepProgress(resolvedPlayers)
-                onComplete()
-            }
-        } else {
+        if (_setupFlowMode.value != SetupFlowMode.EDIT_PLAYERS) return onComplete()
+        work {
+            repository.updatePlayersKeepProgress(resolvedPlayers(drafts))
             onComplete()
         }
     }
 
-    fun addSliceDraft(label: String, score: Int, coins: Int) {
-        _sliceDrafts.update { list ->
-            if (list.size >= SpinEngine.MAX_SLICES) return@update list
-            val nextIdx = list.size
-            list + RouletteSlice(
-                orderIndex = nextIdx,
-                label = label.trim().take(30),
-                score = score.coerceIn(-999, 999),
-                coins = coins.coerceIn(0, 999),
-                colorHex = DefaultData.sliceColorForIndex(nextIdx)
-            )
-        }
+    // ---- 룰렛 설정 ----
+
+    fun addSliceDraft(slice: RouletteSlice) = appendSliceDrafts(listOf(slice))
+
+    fun appendSliceDrafts(added: List<RouletteSlice>) {
+        _sliceDrafts.update { DefaultData.reindex((it + added).take(SpinEngine.MAX_SLICES)) }
     }
 
-    fun updateSliceDraft(index: Int, label: String, score: Int, coins: Int) {
+    fun updateSliceDraft(index: Int, slice: RouletteSlice) {
         _sliceDrafts.update { list ->
-            list.mapIndexed { i, slice ->
-                if (i == index) {
-                    slice.copy(
-                        label = label.trim().take(30),
-                        score = score.coerceIn(-999, 999),
-                        coins = coins.coerceIn(0, 999)
-                    )
-                } else slice
-            }
+            DefaultData.reindex(list.mapIndexed { i, old -> if (i == index) slice else old })
         }
     }
 
     fun removeSliceDraft(index: Int) {
         _sliceDrafts.update { list ->
-            if (list.size <= SpinEngine.MIN_SLICES) return@update list
-            list.filterIndexed { i, _ -> i != index }.reindexSlices()
+            if (list.size <= SpinEngine.MIN_SLICES) list
+            else DefaultData.reindex(list.filterIndexed { i, _ -> i != index })
         }
     }
 
-    fun moveSliceDraftUp(index: Int) {
-        if (index <= 0) return
+    fun moveSliceDraft(from: Int, to: Int) {
         _sliceDrafts.update { list ->
-            val mutable = list.toMutableList()
-            val item = mutable.removeAt(index)
-            mutable.add(index - 1, item)
-            mutable.reindexSlices()
+            if (from !in list.indices || to !in list.indices) return@update list
+            DefaultData.reindex(list.toMutableList().apply { add(to, removeAt(from)) })
         }
     }
 
-    fun moveSliceDraftDown(index: Int) {
-        _sliceDrafts.update { list ->
-            if (index >= list.lastIndex) return@update list
-            val mutable = list.toMutableList()
-            val item = mutable.removeAt(index)
-            mutable.add(index + 1, item)
-            mutable.reindexSlices()
-        }
+    fun loadSetIntoDraft(set: RouletteSet) {
+        _sliceDrafts.value = DefaultData.reindex(set.slices)
     }
 
-    fun appendBulkSlices(newSlices: List<RouletteSlice>) {
-        if (newSlices.isEmpty()) return
-        _sliceDrafts.update { list ->
-            val remaining = (SpinEngine.MAX_SLICES - list.size).coerceAtLeast(0)
-            (list + newSlices.take(remaining)).reindexSlices()
-        }
+    fun saveDraftAsSet(name: String) {
+        val clean = name.trim().take(20)
+        if (clean.isEmpty()) return
+        viewModelScope.launch { repository.saveSet(clean, _sliceDrafts.value) }
     }
 
-    fun resetSlicesToDefault() {
-        _sliceDrafts.value = DefaultData.defaultSlices()
+    fun deleteSet(id: Long) {
+        viewModelScope.launch { repository.deleteSet(id) }
+    }
+
+    /** 게임 화면에서 룰렛만 바로 바꾼다. 점수와 코인은 그대로 둔다. */
+    fun applySetToGame(set: RouletteSet) {
+        if (_gameState.value.phase != GamePhase.IDLE) return
+        work {
+            repository.updateSlices(DefaultData.reindex(set.slices))
+            notice(R.string.sets_applied, set.name)
+        }
     }
 
     fun saveSetupAndStart(onComplete: () -> Unit) {
-        val currentSlices = _sliceDrafts.value
-        if (currentSlices.size < SpinEngine.MIN_SLICES) return
-
-        viewModelScope.launch {
+        val drafts = _sliceDrafts.value
+        if (!isPlayable(drafts)) return
+        work {
             if (_setupFlowMode.value == SetupFlowMode.EDIT_SLICES) {
-                repository.updateSlices(currentSlices)
+                repository.updateSlices(drafts)
             } else {
-                val drafts = _playerDrafts.value
-                val resolvedPlayers = drafts.mapIndexed { idx, d ->
-                    Player(
-                        seatIndex = idx,
-                        name = d.name.trim().ifEmpty { "플레이어 ${idx + 1}" },
-                        colorHex = d.colorHex
-                    )
-                }
-                repository.startNewGame(resolvedPlayers, currentSlices)
-                resetRoundTransientState()
+                repository.startNewGame(resolvedPlayers(_playerDrafts.value), drafts)
+                resetRoundState()
             }
             onComplete()
         }
     }
 
-    // ---- Silent corner trigger handlers (zero UI feedback) ----
+    // ---- 모서리 입력 ----
 
-    fun onLeftCornerDown() {
-        leftCornerPressed = true
-        leftCornerConsumed = false
-        leftCornerLastDownMs = System.currentTimeMillis()
+    private class CornerPress(var held: Boolean, var downAt: Long)
+
+    private val cornerPresses = mutableMapOf<ScreenCorner, CornerPress>()
+
+    fun onCornerDown(corner: ScreenCorner) {
+        cornerPresses[corner] = CornerPress(held = true, downAt = SystemClock.elapsedRealtime())
     }
 
-    fun onLeftCornerUp() {
-        leftCornerPressed = false
+    fun onCornerUp(corner: ScreenCorner) {
+        cornerPresses[corner]?.held = false
     }
 
-    fun onRightCornerDown() {
-        rightCornerPressed = true
-        rightCornerConsumed = false
-        rightCornerLastDownMs = System.currentTimeMillis()
-    }
-
-    fun onRightCornerUp() {
-        rightCornerPressed = false
-    }
-
-    private fun consumeArmedSpinMode(): SpinMode {
-        val now = System.currentTimeMillis()
-        val dealerArmed = (!leftCornerConsumed && leftCornerPressed) ||
-            (leftCornerLastDownMs > 0L && !leftCornerConsumed && (now - leftCornerLastDownMs) in 0L..2000L)
-        val trickArmed = (!rightCornerConsumed && rightCornerPressed) ||
-            (rightCornerLastDownMs > 0L && !rightCornerConsumed && (now - rightCornerLastDownMs) in 0L..2000L)
-
-        // Consume immediately so next round automatically reverts to NORMAL
-        leftCornerLastDownMs = 0L
-        rightCornerLastDownMs = 0L
-        if (leftCornerPressed) leftCornerConsumed = true
-        if (rightCornerPressed) rightCornerConsumed = true
-
-        return when {
-            trickArmed -> SpinMode.TRICK // B takes priority when both detected
-            dealerArmed -> SpinMode.DEALER
+    /** 한 라운드에만 쓰고 바로 지운다. 다음 라운드에 쓰려면 다시 눌러야 한다. */
+    private fun consumeSpinMode(s: AppSettings): SpinMode {
+        val now = SystemClock.elapsedRealtime()
+        fun armed(corner: ScreenCorner): Boolean {
+            val press = cornerPresses[corner] ?: return false
+            return press.held || (!s.holdOnly && now - press.downAt <= 2000L)
+        }
+        val mode = when {
+            armed(s.trickCorner) -> SpinMode.TRICK
+            armed(s.dealerCorner) -> SpinMode.DEALER
             else -> SpinMode.NORMAL
         }
+        cornerPresses.clear()
+        return mode
     }
 
-    // ---- Game spin flow ----
+    // ---- 룰렛 진행 ----
 
-    fun startSpinFromButton() {
-        if (_gameState.value.phase != GamePhase.IDLE) return
-        val currentPlayers = players.value
-        val currentSlices = slices.value
-        if (currentPlayers.isEmpty() || currentSlices.size < SpinEngine.MIN_SLICES) return
-
-        activeRoundMode = consumeArmedSpinMode()
-        excludedPlayerIdsForRound = emptySet()
-        launchSpin(currentPlayers, currentSlices, resetDouble = true)
+    fun startSpin() {
+        if (_gameState.value.phase != GamePhase.IDLE || working) return
+        val mode = consumeSpinMode(settings.value)
+        work {
+            val round = decideRound(mode, emptySet(), avoidRespin = false) ?: return@work
+            repository.beginRound(round)
+            animate(round)
+        }
     }
 
-    private fun launchSpin(
-        currentPlayers: List<Player>,
-        currentSlices: List<RouletteSlice>,
-        resetDouble: Boolean
-    ) {
+    /** "한 번 더" 칸에서 같은 라운드를 이어서 다시 돌린다. */
+    fun respin() {
+        val round = readyRound() ?: return
+        if (round.slice.type != SliceType.RESPIN) return
+        work {
+            val next = decideRound(round.mode, round.excludedIds, avoidRespin = true) ?: return@work
+            repository.beginRound(next)
+            animate(next)
+        }
+    }
+
+    /** 결과를 먼저 정한다. 화면은 이 결과에 맞춰 멈추기만 한다. */
+    private suspend fun decideRound(mode: SpinMode, excluded: Set<Long>, avoidRespin: Boolean): ActiveRound? {
+        val everyone = repository.playersOnce()
+        val active = everyone.filter { !it.resting }
+        val wheel = repository.slicesOnce()
+        if (active.size < SpinEngine.MIN_PLAYERS || wheel.size < SpinEngine.MIN_SLICES) return null
+        val s = repository.settingsOnce()
         val result = spinEngine.spin(
             SpinInput(
-                players = currentPlayers,
-                slices = currentSlices,
-                mode = activeRoundMode,
-                trickTargetPlayerId = settings.value.trickTargetPlayerId,
-                excludedPlayerIds = excludedPlayerIdsForRound,
-                currentRotationDegrees = lastWheelRotationDeg.toDouble()
+                players = active,
+                slices = wheel,
+                mode = mode,
+                protectedPlayerId = everyone.firstOrNull { it.seatIndex == s.dealerSeat }?.id,
+                trickTargetPlayerId = everyone.firstOrNull { it.seatIndex == s.trickSeat }?.id,
+                excludedPlayerIds = excluded,
+                avoidRespin = avoidRespin,
+                currentRotationDegrees = restingRotation()
             )
         )
-        pendingSpinResult = result
-        val targetSlice = currentSlices[result.sliceIndex]
-        val startRot = lastWheelRotationDeg
-        val durationMs = if (isReduceMotionEnabled()) 280 else 4900
-
-        _gameState.update { state ->
-            state.copy(
-                phase = GamePhase.SPINNING_WHEEL,
-                wheelStartRotationDeg = startRot,
-                wheelTargetRotationDeg = result.targetStopAngleDegrees,
-                wheelAnimationDurationMs = durationMs,
-                spinSequenceToken = state.spinSequenceToken + 1,
-                selectedSlice = targetSlice,
-                currentWinnerId = null,
-                drawDisplayName = "",
-                doubledThisRound = if (resetDouble) false else state.doubledThisRound,
-                showTargetPicker = false
-            )
-        }
+        return ActiveRound(
+            slice = wheel[result.sliceIndex],
+            winnerIds = result.winnerPlayerIds,
+            mode = mode,
+            excludedIds = excluded,
+            stopAngle = result.targetStopAngleDegrees
+        )
     }
 
-    fun onWheelSliceTick() {
-        val s = settings.value
-        feedback.vibrateTick(s.vibrationEnabled)
-        viewModelScope.launch {
-            feedback.playSliceTick(s.soundEnabled)
-        }
-    }
+    /** 각도가 계속 커져 정밀도가 떨어지지 않도록 한 바퀴 안의 값으로 줄인다. */
+    private fun restingRotation(): Double =
+        SpinEngine.normalizeDegrees(_gameState.value.wheelTargetRotationDeg.toDouble())
 
-    fun onWheelSpinFinished(finalRotationDeg: Float) {
-        if (_gameState.value.phase != GamePhase.SPINNING_WHEEL) return
-        lastWheelRotationDeg = finalRotationDeg
-        val spinResult = pendingSpinResult ?: return
-        val currentPlayers = players.value
-        if (currentPlayers.isEmpty()) return
-
-        _gameState.update { it.copy(phase = GamePhase.DRAWING_NAME) }
-
-        viewModelScope.launch {
-            val allNames = currentPlayers.map { it.name } // Always cycle ALL names including seat 1
-            val reduceMotion = isReduceMotionEnabled()
-            val totalDurationMs = if (reduceMotion) 350L else 2000L
-            val stepCount = if (reduceMotion) 4 else 18
-            val s = settings.value
-
-            for (step in 0 until stepCount) {
-                val randomName = allNames[(step + (Math.random() * allNames.size).toInt()) % allNames.size]
-                _gameState.update { it.copy(drawDisplayName = randomName) }
-                feedback.vibrateTick(s.vibrationEnabled)
-                launch { feedback.playDrawTick(s.soundEnabled) }
-                // Gradually slow down the name cycling
-                val fraction = step.toFloat() / stepCount.toFloat()
-                val delayMs = (totalDurationMs / stepCount) * (0.55f + fraction * 0.9f)
-                delay(delayMs.toLong().coerceAtLeast(35L))
-            }
-
-            val winnerId = spinResult.winnerPlayerId
-            if (winnerId == null) {
-                _gameState.update {
-                    it.copy(
-                        phase = GamePhase.ROUND_ENDED_NO_WINNER,
-                        currentWinnerId = null,
-                        drawDisplayName = ""
-                    )
-                }
-            } else {
-                val winnerName = currentPlayers.firstOrNull { it.id == winnerId }?.name.orEmpty()
-                feedback.vibrateWin(s.vibrationEnabled)
-                launch { feedback.playWinChime(s.soundEnabled) }
-                _gameState.update {
-                    it.copy(
-                        phase = GamePhase.RESULT_READY,
-                        currentWinnerId = winnerId,
-                        drawDisplayName = winnerName,
-                        confettiToken = it.confettiToken + 1
-                    )
-                }
-            }
-        }
-    }
-
-    // ---- Result card & item actions ----
-
-    fun usePassItem() {
-        val state = _gameState.value
-        val winnerId = state.currentWinnerId ?: return
-        if (state.phase != GamePhase.RESULT_READY) return
-
-        viewModelScope.launch {
-            val ok = repository.consumeOrBuyItem(winnerId, ItemType.PASS)
-            if (!ok) {
-                showNotice("코인이 부족합니다")
-                return@launch
-            }
-            excludedPlayerIdsForRound = excludedPlayerIdsForRound + winnerId
-            val currentPlayers = players.value
-            val currentSlices = slices.value
-            if (currentSlices.size < SpinEngine.MIN_SLICES) return@launch
-
-            // Re-spin using the same activeRoundMode so DEALER continues excluding seat 1
-            launchSpin(currentPlayers, currentSlices, resetDouble = true)
-        }
-    }
-
-    fun openTargetPicker() {
-        val state = _gameState.value
-        val winnerId = state.currentWinnerId ?: return
-        if (state.phase != GamePhase.RESULT_READY) return
-        val winner = players.value.firstOrNull { it.id == winnerId } ?: return
-        val hasOthers = players.value.any { it.id != winnerId }
-        if (!hasOthers) {
-            showNotice("지목할 다른 참가자가 없습니다")
-            return
-        }
-        val canAfford = winner.targetCount > 0 || winner.coins >= settings.value.targetPrice
-        if (!canAfford) {
-            showNotice("코인이 부족합니다")
-            return
-        }
-        _gameState.update { it.copy(showTargetPicker = true) }
-    }
-
-    fun dismissTargetPicker() {
-        _gameState.update { it.copy(showTargetPicker = false) }
-    }
-
-    fun selectTargetPlayer(targetPlayerId: Long) {
-        val state = _gameState.value
-        val currentWinnerId = state.currentWinnerId ?: return
-        if (targetPlayerId == currentWinnerId) return
-
-        viewModelScope.launch {
-            val ok = repository.consumeOrBuyItem(currentWinnerId, ItemType.TARGET)
-            if (!ok) {
-                showNotice("코인이 부족합니다")
-                _gameState.update { it.copy(showTargetPicker = false) }
-                return@launch
-            }
-            val newWinner = players.value.firstOrNull { it.id == targetPlayerId }
-            _gameState.update {
-                it.copy(
-                    currentWinnerId = targetPlayerId,
-                    drawDisplayName = newWinner?.name.orEmpty(),
-                    showTargetPicker = false,
-                    confettiToken = it.confettiToken + 1
-                )
-            }
-        }
-    }
-
-    fun useDoubleItem() {
-        val state = _gameState.value
-        val winnerId = state.currentWinnerId ?: return
-        if (state.phase != GamePhase.RESULT_READY || state.doubledThisRound) return
-
-        viewModelScope.launch {
-            val ok = repository.consumeOrBuyItem(winnerId, ItemType.DOUBLE)
-            if (!ok) {
-                showNotice("코인이 부족합니다")
-                return@launch
-            }
-            _gameState.update { it.copy(doubledThisRound = true) }
-        }
-    }
-
-    fun confirmCurrentRound() {
-        val state = _gameState.value
-        val slice = state.selectedSlice ?: run {
-            resetRoundTransientState()
-            return
-        }
-        if (state.phase != GamePhase.RESULT_READY && state.phase != GamePhase.ROUND_ENDED_NO_WINNER) {
-            return
-        }
-
-        val winnerId = if (state.phase == GamePhase.RESULT_READY) state.currentWinnerId else null
-        val finalScore = if (state.doubledThisRound) slice.score * 2 else slice.score
-        val finalCoins = slice.coins
-
-        viewModelScope.launch {
-            repository.confirmRound(
-                winnerPlayerId = winnerId,
-                sliceLabel = slice.label,
-                finalScore = finalScore,
-                finalCoins = finalCoins,
-                doubled = state.doubledThisRound
-            )
-            resetRoundTransientState()
-        }
-    }
-
-    private fun resetRoundTransientState() {
-        activeRoundMode = SpinMode.NORMAL
-        excludedPlayerIdsForRound = emptySet()
-        pendingSpinResult = null
+    private fun animate(round: ActiveRound) {
+        val start = restingRotation().toFloat()
         _gameState.update {
             it.copy(
-                phase = GamePhase.IDLE,
-                selectedSlice = null,
-                currentWinnerId = null,
+                phase = GamePhase.SPINNING_WHEEL,
+                wheelStartRotationDeg = start,
+                wheelTargetRotationDeg = round.stopAngle,
+                wheelAnimationDurationMs = if (isReduceMotionEnabled()) 280 else 4900,
+                spinSequenceToken = it.spinSequenceToken + 1,
+                round = round,
                 drawDisplayName = "",
-                doubledThisRound = false,
                 showTargetPicker = false
             )
         }
     }
 
-    // ---- Shop, Settings, Rankings, Hidden Target ----
+    fun onWheelTick() = feedback.tick(settings.value)
 
-    fun buyItemForPlayer(playerId: Long, itemType: ItemType, onResult: (Boolean) -> Unit) {
+    fun onWheelSpinFinished() {
+        val state = _gameState.value
+        val round = state.round ?: return
+        if (state.phase != GamePhase.SPINNING_WHEEL) return
+
         viewModelScope.launch {
-            val ok = repository.purchaseItem(playerId, itemType)
-            onResult(ok)
-        }
-    }
-
-    fun saveSettings(
-        soundEnabled: Boolean,
-        vibrationEnabled: Boolean,
-        passPrice: Int,
-        targetPrice: Int,
-        doublePrice: Int
-    ) {
-        viewModelScope.launch {
-            repository.saveSettings(
-                soundEnabled = soundEnabled,
-                vibrationEnabled = vibrationEnabled,
-                passPrice = passPrice,
-                targetPrice = targetPrice,
-                doublePrice = doublePrice
-            )
-        }
-    }
-
-    fun setTrickTargetPlayer(playerId: Long?) {
-        viewModelScope.launch {
-            repository.setTrickTarget(playerId)
-        }
-    }
-
-    fun resetEntireGame(onComplete: () -> Unit) {
-        viewModelScope.launch {
-            repository.resetGame()
-            lastWheelRotationDeg = 0f
-            resetRoundTransientState()
-            onComplete()
-        }
-    }
-
-    fun consumeNotice() {
-        _gameState.update { it.copy(userNotice = null) }
-    }
-
-    private fun showNotice(message: String) {
-        _gameState.update { it.copy(userNotice = message) }
-    }
-
-    private fun List<RouletteSlice>.reindexSlices(): List<RouletteSlice> =
-        mapIndexed { index, slice ->
-            slice.copy(
-                orderIndex = index,
-                colorHex = DefaultData.sliceColorForIndex(index)
-            )
-        }
-
-    companion object {
-        private fun initialPlayerDrafts(count: Int): List<PlayerDraft> =
-            (0 until count).map { idx ->
-                PlayerDraft(
-                    seatIndex = idx,
-                    name = "",
-                    colorHex = DefaultData.playerColorForSeat(idx)
+            val everyone = repository.playersOnce()
+            val needsDraw = round.slice.type.drawsPeople && round.winnerIds.isNotEmpty()
+            if (needsDraw) {
+                _gameState.update { it.copy(phase = GamePhase.DRAWING_NAME) }
+                cycleNames(everyone.filter { !it.resting }.map { it.name })
+                val winners = everyone.filter { it.id in round.winnerIds }.joinToString(" · ") { it.name }
+                _gameState.update { it.copy(drawDisplayName = winners) }
+                delay(if (isReduceMotionEnabled()) 100L else 450L)
+            }
+            if (round.winnerIds.isNotEmpty()) feedback.win(settings.value)
+            _gameState.update {
+                it.copy(
+                    phase = GamePhase.RESULT_READY,
+                    confettiToken = if (round.winnerIds.isNotEmpty()) it.confettiToken + 1 else it.confettiToken
                 )
             }
+        }
+    }
+
+    /** 참여 중인 모든 이름이 똑같이 지나간다. */
+    private suspend fun cycleNames(names: List<String>) {
+        val reduced = isReduceMotionEnabled()
+        val steps = if (reduced) 4 else 18
+        val average = (if (reduced) 350f else 1800f) / steps
+        var last = -1
+        for (step in 0 until steps) {
+            var next = Random.nextInt(names.size)
+            if (next == last) next = (next + 1) % names.size
+            last = next
+            _gameState.update { it.copy(drawDisplayName = names[next]) }
+            feedback.tick(settings.value)
+            delay((average * (0.55f + 0.9f * step / steps)).toLong())
+        }
+    }
+
+    private fun readyRound(): ActiveRound? =
+        _gameState.value.takeIf { it.phase == GamePhase.RESULT_READY }?.round
+
+    // ---- 결과 카드 ----
+
+    private fun useItem(type: ItemType, change: suspend (ActiveRound) -> ActiveRound?, after: (ActiveRound) -> Unit) {
+        val round = readyRound() ?: return
+        val userId = round.singleWinnerId ?: return
+        work {
+            val updated = change(round) ?: return@work
+            if (repository.useItem(userId, type, updated)) after(updated) else notice(R.string.notice_not_enough_coins)
+        }
+    }
+
+    fun usePassItem() = useItem(
+        ItemType.PASS,
+        change = { round ->
+            decideRound(round.mode, round.excludedIds + round.winnerIds, avoidRespin = false)
+        },
+        after = ::animate
+    )
+
+    fun useDoubleItem() = useItem(
+        ItemType.DOUBLE,
+        change = { round -> round.copy(doubled = true).takeIf { !round.doubled } },
+        after = { updated -> _gameState.update { it.copy(round = updated) } }
+    )
+
+    fun selectTargetPlayer(targetId: Long) = useItem(
+        ItemType.TARGET,
+        change = { round -> round.copy(winnerIds = listOf(targetId), victimId = null) },
+        after = { updated ->
+            _gameState.update {
+                it.copy(round = updated, showTargetPicker = false, confettiToken = it.confettiToken + 1)
+            }
+        }
+    )
+
+    fun showTargetPicker(show: Boolean) = _gameState.update { it.copy(showTargetPicker = show) }
+
+    fun selectVictim(playerId: Long) {
+        val round = readyRound()?.copy(victimId = playerId) ?: return
+        work {
+            repository.beginRound(round)
+            _gameState.update { it.copy(round = round) }
+        }
+    }
+
+    fun confirmRound() {
+        if (readyRound() == null) return
+        work {
+            repository.confirmRound()
+            resetRoundState()
+            val s = repository.settingsOnce()
+            val rounds = repository.roundCount()
+            if (!s.endDismissed && GameRules.isEndReached(s, repository.playersOnce(), rounds)) {
+                _openAward.trySend(Unit)
+            }
+        }
+    }
+
+    private fun resetRoundState() {
+        cornerPresses.clear()
+        _gameState.update {
+            it.copy(phase = GamePhase.IDLE, round = null, drawDisplayName = "", showTargetPicker = false)
+        }
+    }
+
+    // ---- 상점, 쉬기, 설정, 종료 ----
+
+    fun buyItem(playerId: Long, itemType: ItemType) = work {
+        if (!repository.purchaseItem(playerId, itemType)) notice(R.string.notice_not_enough_coins)
+    }
+
+    fun setResting(playerId: Long, resting: Boolean) = work {
+        if (!repository.setResting(playerId, resting)) notice(R.string.notice_need_two_players)
+    }
+
+    fun updateSettings(change: (AppSettings) -> AppSettings) {
+        viewModelScope.launch { repository.updateSettings(change) }
+    }
+
+    fun continueAfterEnd(onComplete: () -> Unit) = work {
+        repository.updateSettings { it.copy(endDismissed = true) }
+        onComplete()
+    }
+
+    fun restartWithSamePlayers(onComplete: () -> Unit) = work {
+        repository.restartWithSamePlayers()
+        resetRoundState()
+        onComplete()
+    }
+
+    fun resetEntireGame(onComplete: () -> Unit) = work {
+        repository.resetGame()
+        resetRoundState()
+        onComplete()
+    }
+
+    fun consumeNotice() = _gameState.update { it.copy(userNotice = null) }
+
+    private fun notice(@StringRes id: Int, vararg args: Any) =
+        _gameState.update { it.copy(userNotice = getApplication<Application>().getString(id, *args)) }
+
+    override fun onCleared() = feedback.release()
+
+    companion object {
+        /** "한 번 더"만 있으면 라운드가 끝나지 않으므로 다른 칸이 하나는 있어야 한다. */
+        fun isPlayable(slices: List<RouletteSlice>): Boolean =
+            slices.size >= SpinEngine.MIN_SLICES && slices.any { it.type != SliceType.RESPIN }
+
+        private fun initialPlayerDrafts(count: Int): List<PlayerDraft> =
+            List(count) { PlayerDraft(seatIndex = it, name = "", colorHex = DefaultData.playerColorForSeat(it)) }
     }
 }

@@ -5,9 +5,9 @@ import com.example.domain.SpinEngine
 import com.example.domain.SpinInput
 import com.example.domain.model.Player
 import com.example.domain.model.RouletteSlice
+import com.example.domain.model.SliceType
 import com.example.domain.model.SpinMode
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
@@ -49,10 +49,11 @@ class SpinEngineTest {
                 SpinInput(
                     players = players,
                     slices = slices,
-                    mode = SpinMode.DEALER
+                    mode = SpinMode.DEALER,
+                    protectedPlayerId = firstPlayerId
                 )
             )
-            val id = result.winnerPlayerId!!
+            val id = result.winnerPlayerIds.single()
             winners[id] = (winners[id] ?: 0) + 1
         }
 
@@ -79,7 +80,7 @@ class SpinEngineTest {
                     trickTargetPlayerId = targetId
                 )
             )
-            assertEquals(targetId, result.winnerPlayerId)
+            assertEquals(listOf(targetId), result.winnerPlayerIds)
         }
     }
 
@@ -102,7 +103,7 @@ class SpinEngineTest {
                     excludedPlayerIds = setOf(targetId)
                 )
             )
-            val id = result.winnerPlayerId!!
+            val id = result.winnerPlayerIds.single()
             assertTrue(id != targetId)
             winnersWhenExcluded.add(id)
         }
@@ -119,7 +120,7 @@ class SpinEngineTest {
                     trickTargetPlayerId = null
                 )
             )
-            winnersWhenNull.add(result.winnerPlayerId!!)
+            winnersWhenNull.add(result.winnerPlayerIds.single())
         }
         assertEquals(4, winnersWhenNull.size)
     }
@@ -139,7 +140,7 @@ class SpinEngineTest {
                     mode = SpinMode.NORMAL
                 )
             )
-            seenWinners.add(result.winnerPlayerId!!)
+            seenWinners.add(result.winnerPlayerIds.single())
         }
 
         assertEquals(players.map { it.id }.toSet(), seenWinners)
@@ -201,10 +202,11 @@ class SpinEngineTest {
                 players = players,
                 slices = slices,
                 mode = SpinMode.DEALER,
+                protectedPlayerId = 1L,
                 excludedPlayerIds = setOf(2L, 3L)
             )
         )
-        assertNull(result.winnerPlayerId)
+        assertTrue(result.winnerPlayerIds.isEmpty())
     }
 
     @Test
@@ -225,5 +227,72 @@ class SpinEngineTest {
         assertEquals("커피 쏘기", result.slices[0].label)
         assertEquals(-30, result.slices[0].score)
         assertEquals(10, result.slices[0].coins)
+    }
+
+    private val mixed = SliceType.entries.mapIndexed { i, type -> makeSlices(6)[i].copy(type = type) }
+
+    private fun spinMany(input: SpinInput, times: Int = 6000) =
+        SpinEngine(Random(5)).let { engine -> List(times) { engine.spin(input) } }
+
+    @Test
+    fun normalMode_landsOnEverySliceTypeEqually() {
+        val counts = spinMany(SpinInput(makePlayers(4), mixed)).groupingBy { it.sliceIndex }.eachCount()
+        assertEquals(6, counts.size)
+        counts.values.forEach { assertTrue("uneven: $counts", it in 850..1150) }
+    }
+
+    @Test
+    fun specialSlices_pickTheRightNumberOfPeople() {
+        spinMany(SpinInput(makePlayers(5), mixed)).forEach { r ->
+            val expected = when (mixed[r.sliceIndex].type) {
+                SliceType.ALL -> 5
+                SliceType.TWO -> 2
+                SliceType.NORMAL, SliceType.STEAL -> 1
+                SliceType.BLANK, SliceType.RESPIN -> 0
+            }
+            assertEquals(expected, r.winnerPlayerIds.toSet().size)
+        }
+    }
+
+    @Test
+    fun dealerMode_neverPicksProtectedPlayerOnAnySliceType() {
+        val input = SpinInput(makePlayers(4), mixed, SpinMode.DEALER, protectedPlayerId = 3L)
+        val results = spinMany(input)
+        assertTrue(results.none { 3L in it.winnerPlayerIds })
+        assertTrue(results.none { mixed[it.sliceIndex].type == SliceType.ALL })
+    }
+
+    @Test
+    fun dealerMode_withTwoPlayers_avoidsTwoWinnerSlice() {
+        val input = SpinInput(makePlayers(2), mixed, SpinMode.DEALER, protectedPlayerId = 1L)
+        assertTrue(spinMany(input).none { 1L in it.winnerPlayerIds || mixed[it.sliceIndex].type == SliceType.TWO })
+    }
+
+    @Test
+    fun dealerMode_whenProtectedPlayerRests_isAnOrdinarySpin() {
+        val input = SpinInput(makePlayers(4).drop(1), mixed, SpinMode.DEALER, protectedPlayerId = 1L)
+        assertEquals(6, spinMany(input).map { it.sliceIndex }.toSet().size)
+    }
+
+    @Test
+    fun trickMode_neverLandsOnBlankAllOrTwo() {
+        val input = SpinInput(makePlayers(4), mixed, SpinMode.TRICK, trickTargetPlayerId = 2L)
+        spinMany(input).forEach { r ->
+            val type = mixed[r.sliceIndex].type
+            assertTrue(type == SliceType.RESPIN || r.winnerPlayerIds == listOf(2L))
+        }
+    }
+
+    @Test
+    fun avoidRespin_preventsRespinInARow() {
+        val input = SpinInput(makePlayers(3), mixed, avoidRespin = true)
+        assertTrue(spinMany(input).none { mixed[it.sliceIndex].type == SliceType.RESPIN })
+    }
+
+    @Test
+    fun bulkParser_readsSliceTypes() {
+        val r = BulkSliceParser.parse("다 같이 짠,10,10,전원\n꽝,0,0,꽝\n다시,0,0,한 번 더\n이상함,1,1,없는종류", 10)
+        assertEquals(listOf(SliceType.ALL, SliceType.BLANK, SliceType.RESPIN), r.slices.map { it.type })
+        assertEquals(1, r.skippedLineCount)
     }
 }

@@ -1,9 +1,12 @@
 package com.example.domain
 
+import com.example.domain.model.SliceType
+
 data class ParsedSliceDraft(
     val label: String,
     val score: Int,
-    val coins: Int
+    val coins: Int,
+    val type: SliceType = SliceType.NORMAL
 )
 
 data class BulkParseResult(
@@ -19,7 +22,7 @@ object BulkSliceParser {
     const val MAX_COINS = 999
 
     /**
-     * Parses multi-line text formatted as: 내용,점수,코인
+     * 한 줄에 하나씩 "내용,점수,코인" 또는 "내용,점수,코인,종류"를 읽는다.
      */
     fun parse(rawText: String, availableSlots: Int): BulkParseResult {
         if (rawText.isBlank() || availableSlots <= 0) {
@@ -35,7 +38,7 @@ object BulkSliceParser {
             if (line.isEmpty()) continue
 
             val parts = line.split(",")
-            if (parts.size != 3) {
+            if (parts.size !in 3..4) {
                 skipped++
                 continue
             }
@@ -43,6 +46,12 @@ object BulkSliceParser {
             val label = parts[0].trim()
             val score = parts[1].trim().toIntOrNull()
             val coins = parts[2].trim().toIntOrNull()
+
+            val type = if (parts.size == 4) parseType(parts[3]) else SliceType.NORMAL
+            if (type == null) {
+                skipped++
+                continue
+            }
 
             if (label.isEmpty() || label.length > MAX_LABEL_LENGTH || score == null || coins == null) {
                 skipped++
@@ -59,9 +68,14 @@ object BulkSliceParser {
                 continue
             }
 
-            parsed.add(ParsedSliceDraft(label = label, score = score, coins = coins))
+            parsed.add(ParsedSliceDraft(label = label, score = score, coins = coins, type = type))
         }
 
         return BulkParseResult(slices = parsed, skippedLineCount = skipped)
+    }
+
+    private fun parseType(raw: String): SliceType? {
+        val key = raw.filterNot { it.isWhitespace() }
+        return SliceType.entries.firstOrNull { it.korean == key }
     }
 }

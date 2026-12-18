@@ -38,9 +38,12 @@ private data class ConfettiPiece(
 fun ConfettiBurstOverlay(
     triggerToken: Int,
     reduceMotion: Boolean,
+    playOnEnter: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    if (triggerToken == 0 || reduceMotion) return
+    // 화면을 다시 열었을 때 지난 축하 효과가 되풀이되지 않게 한다.
+    val seenToken = remember { if (playOnEnter) triggerToken - 1 else triggerToken }
+    if (triggerToken == seenToken || reduceMotion) return
 
     val progress = remember { Animatable(0f) }
     val pieces = remember(triggerToken) {

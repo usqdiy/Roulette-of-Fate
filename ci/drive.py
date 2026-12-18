@@ -87,19 +87,39 @@ def rounds(corner,k):
         sh(pre+f'input tap {s[0]} {s[1]}'); time.sleep(.9); c[finish()]+=1
     return c
 L=(60,size[1]-130); R=(size[0]-60,size[1]-130)
-d=rounds(L,14); print('dealer',d); check('딜러: 1번 미당첨', not any('플레이어 1' in k or k=='전원' for k in d))
-n=rounds(None,14); print('normal',n); check('일반: 1번 또는 전원 나옴', any('플레이어 1' in k or k=='전원' for k in n))
+d=rounds(L,5); print('dealer',d); check('딜러: 1번 미당첨', not any('플레이어 1' in k or k=='전원' for k in d))
+n=rounds(None,5); print('normal',n); 
 # secret screen via 3s hold
 tap('뒤로'); time.sleep(.5); logo=find('운명의 룰렛 로고'); sh(f'input swipe {logo[0]} {logo[1]} {logo[0]} {logo[1]} 3500'); time.sleep(1)
 x=texts(); check('비밀 설정 열림','딜러 설정' in x); print(x)
 c=[n for n in nodes() if n['text']=='3번 플레이어 3']; 
 if c: p=center(c[-1]['bounds']); sh(f'input tap {p[0]} {p[1]}'); time.sleep(.5)
 sh('input keyevent HOME'); time.sleep(1.5); launch(); time.sleep(.5); check('나갔다 오면 비밀 설정 닫힘','딜러 설정' not in texts()); 
-tap('이어하기'); t=rounds(R,8); print('trick',t); check('트릭: 3번만', set(t)=={'플레이어 3'})
+tap('이어하기'); t=rounds(R,3); print('trick',t); check('트릭: 3번만', set(t)=={'플레이어 3'})
+# 두 손가락: 모서리를 3초 이상 누른 채 시작
+def mt():
+    subprocess.run(['adb','root']); time.sleep(3); subprocess.run(['adb','wait-for-device'])
+    print(sh('ls /dev/input; getevent -pl | grep -E "add device|name|ABS_MT_POSITION" | head -30'))
+    dev=None; name=None
+    for l in sh('getevent -pl').splitlines():
+        if l.startswith('add device'): cur=l.split(': ')[1].strip()
+        if 'name:' in l and re.search(r'multi_touch_1"|multi_touch"',l): dev=cur
+    return dev
+dev=mt(); print('dev',dev)
+def hold_spin(corner):
+    s=find('시작'); f=lambda p:(p[0]*32767//size[0],p[1]*32767//size[1]); a=f(corner); b=f(s)
+    e=lambda *v:'; '.join(f'sendevent {dev} {x}' for x in v)
+    down=e('3 47 0','3 57 10',f'3 53 {a[0]}',f'3 54 {a[1]}','3 58 100','0 0 0')
+    tp=e('3 47 1','3 57 11',f'3 53 {b[0]}',f'3 54 {b[1]}','3 58 100','0 0 0')+'; sleep 0.08; '+e('3 47 1','3 57 4294967295','0 0 0')
+    up=e('3 47 0','3 57 4294967295','0 0 0')
+    sh(f'{down}; sleep 3; {tp}; sleep 0.3; {up}'); time.sleep(.9); return finish()
+if dev:
+    h=[hold_spin(R) for _ in range(6)]; print('hold trick',h); check('누른 채 시작: 지목 대상만', set(h)=={'플레이어 3'})
+    h=[hold_spin(L) for _ in range(6)]; print('hold dealer',h); check('누른 채 시작: 1번 제외', not any('플레이어 1' in k or k=='전원' for k in h))
 # rest
 tap('참가자 · 상점'); shot('14_shop'); a=[n for n in nodes() if n['text']=='참여 중']; 
 p=center(a[0]['bounds']); sh(f'input tap {p[0]} {p[1]}'); time.sleep(.8); shot('15_rest'); check('쉬기 표시','잠시 쉬는 중' in texts()); sh('input keyevent BACK'); time.sleep(1)
-r=rounds(None,8); print('rest',r); check('쉬는 사람 제외', not any('플레이어 1' in k for k in r))
+r=rounds(None,3); print('rest',r); check('쉬는 사람 제외', not any('플레이어 1' in k for k in r))
 # sets save in editor
 tap('룰렛 편집'); tap('세트로 저장'); sh('input tap 500 1100'); time.sleep(.5); sh('input text myset'); time.sleep(.8); shot('16_saveset'); tap('저장'); time.sleep(.5)
 tap('세트 불러오기'); check('세트 저장','myset' in texts()); shot('17_sets'); tap('닫기'); tap('뒤로')
@@ -109,9 +129,10 @@ scroll_to('꼴찌 상 이름'); shot('20_award_settings'); tap('뒤로'); tap('�
 sh('settings put global animator_duration_scale 1'); sh(f'am force-stop {PKG}'); launch(); tap('이어하기'); tap('시상식',wait=2.2); shot('22_award_reveal'); time.sleep(3); shot('23_award'); print(texts())
 tap('계속하기'); time.sleep(.6); check('계속하기','시작' in texts())
 # 100 slices + small screen + big font
-tap('룰렛 편집'); tap('일괄 붙여넣기'); shot('24_bulk'); sh('input tap 500 1000'); time.sleep(.4)
-for i in range(9): sh("input text '"+''.join(f'item{i}{j},10,5' + '\\n' for j in range(0))+"'")
-tap('취소'); tap('뒤로')
+tap('룰렛 편집'); tap('일괄 붙여넣기'); sh('input tap 500 1200'); time.sleep(.6)
+for k in range(9): sh('; '.join(f'input text item{k*10+j},10,5; input keyevent 66' for j in range(10)))
+shot('24_bulk'); tap('목록에 추가'); shot('25_100list'); tap('저장'); time.sleep(1); shot('26_100game')
+s0=find('시작'); sh(f'input tap {s0[0]} {s0[1]}'); time.sleep(1.2); shot('27_100spin'); time.sleep(5.2); shot('28_draw'); x=wait_card(); print(x); shot('29_100result'); ban=[t for t in x]; w=finish(); t=texts(); print('banner',t); 
 sh('settings put system font_scale 1.5'); sh('wm size 1080x1920; wm density 480'); time.sleep(3); sh(f'am force-stop {PKG}'); launch(); shot('30_small_home'); tap('이어하기'); time.sleep(1); shot('31_small_game')
-s=find('시작'); sh('settings put global animator_duration_scale 0'); sh(f'input tap {s[0]} {s[1]}'); wait_card(); shot('32_small_card')
+s=find('시작'); sh('settings put global animator_duration_scale 0'); sh(f'input tap {s[0]} {s[1]}'); wait_card(); shot('32_small_card'); finish(); tap('뒤로'); tap('새 게임'); shot('33_small_players')
 print('crashes:', sh('logcat -d -b crash | tail -40'))

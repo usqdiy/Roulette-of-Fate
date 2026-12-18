@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Leaderboard
@@ -44,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -112,12 +115,20 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(0.7f))
+            // 작은 화면이나 큰 글씨에서는 가운데만 스크롤되고 아래 버튼은 항상 보인다.
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
 
             // App logo emblem — 3초 동안 누르고 있으면 반응 없이 설정 화면이 열린다
             Box(
                 modifier = Modifier
-                    .size(216.dp)
+                    .size(if (LocalConfiguration.current.screenHeightDp < 700) 150.dp else 216.dp)
                     .clip(CircleShape)
                     .border(
                         width = 2.dp,
@@ -193,12 +204,13 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            }
 
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 460.dp),
+                    .padding(top = 12.dp)
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 if (hasSavedGame) {

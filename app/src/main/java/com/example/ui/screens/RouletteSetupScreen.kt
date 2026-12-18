@@ -443,7 +443,7 @@ private fun sliceMeta(slice: RouletteSlice): String {
             stringResource(R.string.roulette_slice_meta_steal, abs(slice.score), slice.coins)
         else -> stringResource(R.string.roulette_slice_meta, slice.score, slice.coins)
     }
-    val special = if (slice.type == SliceType.NORMAL) null else stringResource(slice.type.titleRes())
+    val special = if (slice.type == SliceType.NORMAL || slice.type == SliceType.STEAL) null else stringResource(slice.type.titleRes())
     return listOfNotNull(special, amounts).joinToString(" · ")
 }
 

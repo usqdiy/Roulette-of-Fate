@@ -132,10 +132,10 @@ fun PlayerSetupScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(R.string.player_count_label),
                                 style = MaterialTheme.typography.titleMedium,
@@ -266,14 +266,6 @@ fun PlayerSetupScreen(
                                             draft.seatIndex + 1
                                         ),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.player_seat_label,
-                                            draft.seatIndex + 1
-                                        )
                                     )
                                 },
                                 shape = RoundedCornerShape(14.dp),

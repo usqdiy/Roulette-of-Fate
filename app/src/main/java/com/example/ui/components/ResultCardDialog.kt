@@ -492,6 +492,7 @@ fun PlayersShopBottomSheet(
     onSetResting: (Long, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val canRest = players.count { !it.resting } > 2
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -538,7 +539,8 @@ fun PlayersShopBottomSheet(
                         Column(modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp, top = 8.dp)) {
                             SwitchRow(
                                 title = stringResource(if (player.resting) R.string.rest_on else R.string.rest_off),
-                                description = null,
+                                description = if (player.resting || canRest) null else stringResource(R.string.notice_need_two_players),
+                                enabled = player.resting || canRest,
                                 checked = !player.resting,
                                 onChange = { playing -> onSetResting(player.id, !playing) },
                                 modifier = Modifier.testTag("rest_${player.seatIndex}")
@@ -558,7 +560,7 @@ fun PlayersShopBottomSheet(
                                 Text(
                                     text = stringResource(R.string.shop_score_format, player.score),
                                     style = MaterialTheme.typography.labelLarge.copy(fontFamily = NumericFontFamily),
-                                    color = ArcadeLime
+                                    color = if (player.score >= 0) ArcadeLime else ArcadeCoral
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(

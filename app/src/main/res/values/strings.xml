@@ -1,0 +1,141 @@
+<resources>
+    <string name="app_name">운명의 룰렛</string>
+    <string name="app_tagline">친구들과 폰 한 대로 즐기는 파티 룰렛</string>
+
+    <!-- Home -->
+    <string name="home_new_game">새 게임</string>
+    <string name="home_continue_game">이어하기</string>
+    <string name="home_rankings">순위</string>
+    <string name="home_settings">설정</string>
+    <string name="home_saved_summary">참가자 %1$d명 · 룰렛 %2$d칸 · %3$d라운드 완료</string>
+    <string name="home_logo_desc">운명의 룰렛 로고</string>
+
+    <!-- Common -->
+    <string name="action_back">뒤로</string>
+    <string name="action_save">저장</string>
+    <string name="action_next">다음</string>
+    <string name="action_confirm">확인</string>
+    <string name="action_cancel">취소</string>
+    <string name="action_delete">삭제</string>
+    <string name="action_edit">수정</string>
+    <string name="action_add">추가</string>
+    <string name="action_close">닫기</string>
+    <string name="action_reset">초기화</string>
+
+    <!-- Player Setup -->
+    <string name="player_setup_title">인원 설정</string>
+    <string name="player_setup_subtitle">2~20명의 참가자를 설정하세요</string>
+    <string name="player_count_label">참가 인원</string>
+    <string name="player_count_value">%1$d명</string>
+    <string name="player_decrease">인원 줄이기</string>
+    <string name="player_increase">인원 늘리기</string>
+    <string name="player_seat_label">%1$d번</string>
+    <string name="player_name_placeholder">플레이어 %1$d</string>
+    <string name="player_duplicate_error">중복된 이름이 있습니다: %1$s</string>
+    <string name="player_auto_name_hint">비워두면 자동으로 이름이 지정됩니다</string>
+
+    <!-- Roulette Setup -->
+    <string name="roulette_setup_title">룰렛 설정</string>
+    <string name="roulette_setup_subtitle">2~100개의 칸을 자유롭게 구성하세요</string>
+    <string name="roulette_slice_count">%1$d / 100칸</string>
+    <string name="roulette_add_slice">칸 추가</string>
+    <string name="roulette_bulk_paste">일괄 붙여넣기</string>
+    <string name="roulette_fill_default">기본 8칸</string>
+    <string name="roulette_save_and_start">저장하고 시작</string>
+    <string name="roulette_edit_slice_title">칸 수정</string>
+    <string name="roulette_add_slice_title">칸 추가</string>
+    <string name="roulette_label_field">내용 (최대 30자)</string>
+    <string name="roulette_score_field">점수 (-999~999)</string>
+    <string name="roulette_coins_field">코인 (0~999)</string>
+    <string name="roulette_label_error">내용을 1~30자로 입력하세요</string>
+    <string name="roulette_score_error">점수는 -999에서 999 사이여야 합니다</string>
+    <string name="roulette_coins_error">코인은 0에서 999 사이여야 합니다</string>
+    <string name="roulette_min_slices_error">최소 2개 이상의 칸이 필요합니다</string>
+    <string name="roulette_max_slices_error">최대 100개까지만 추가할 수 있습니다</string>
+    <string name="roulette_move_up">위로 이동</string>
+    <string name="roulette_move_down">아래로 이동</string>
+    <string name="roulette_bulk_title">여러 줄 일괄 추가</string>
+    <string name="roulette_bulk_hint">한 줄에 하나씩 입력하세요.\n형식: 내용,점수,코인</string>
+    <string name="roulette_bulk_example">커피 쏘기,-30,10\n노래 한 곡,50,20\n간식 당첨,20,30</string>
+    <string name="roulette_bulk_preview">추가 가능한 칸: %1$d개</string>
+    <string name="roulette_bulk_skipped">건너뛴 줄: %1$d개 (형식 확인 필요)</string>
+    <string name="roulette_bulk_apply">목록에 추가</string>
+    <string name="roulette_slice_meta">점수 %1$+d · 코인 +%2$d</string>
+
+    <!-- Game -->
+    <string name="game_round_badge">R%1$d</string>
+    <string name="game_start">시작</string>
+    <string name="game_spinning">추첨 중…</string>
+    <string name="game_drawing_name">당첨자 선정 중</string>
+    <string name="game_pointer_current">현재 칸</string>
+    <string name="game_players_shop">참가자 · 상점</string>
+    <string name="game_edit_slices">룰렛 편집</string>
+    <string name="game_no_candidates_title">추첨 종료</string>
+    <string name="game_no_candidates_desc">남은 후보가 없어 이번 라운드는 당첨자와 지급 없이 종료됩니다.</string>
+
+    <!-- Result Card -->
+    <string name="result_title">라운드 결과</string>
+    <string name="result_winner_label">당첨자</string>
+    <string name="result_score_label">점수</string>
+    <string name="result_coin_label">코인</string>
+    <string name="result_double_badge">더블 x2 적용</string>
+    <string name="result_items_title">아이템 사용</string>
+    <string name="result_item_owned">보유 %1$d</string>
+    <string name="result_item_buy">%1$d 코인</string>
+    <string name="result_item_not_enough">코인 부족</string>
+    <string name="result_item_pass">PASS</string>
+    <string name="result_item_pass_desc">본인 제외 재추첨</string>
+    <string name="result_item_target">상대 지목</string>
+    <string name="result_item_target_desc">다른 한 명에게 넘김</string>
+    <string name="result_item_double">더블</string>
+    <string name="result_item_double_desc">이번 칸 점수 2배</string>
+    <string name="result_item_double_done">적용됨</string>
+    <string name="result_target_picker_title">넘길 상대 선택</string>
+    <string name="result_no_other_player">지목할 다른 참가자가 없습니다</string>
+    <string name="result_confirm_round">확인</string>
+
+    <!-- Items & Shop Sheet -->
+    <string name="shop_title">참가자 현황 &amp; 아이템 상점</string>
+    <string name="shop_subtitle">각자의 코인으로 아이템을 미리 구매할 수 있습니다</string>
+    <string name="shop_coins_format">%1$d 코인</string>
+    <string name="shop_score_format">%1$d점</string>
+    <string name="shop_buy_button">%1$s (%2$d)</string>
+    <string name="shop_purchased_toast">%1$s님이 %2$s 아이템을 구매했습니다</string>
+
+    <!-- Rankings -->
+    <string name="ranking_title">순위 &amp; 기록</string>
+    <string name="ranking_tab_scores">순위</string>
+    <string name="ranking_tab_history">라운드 기록</string>
+    <string name="ranking_empty_history">아직 완료된 라운드가 없습니다</string>
+    <string name="ranking_round_label">%1$d라운드</string>
+    <string name="ranking_no_winner">당첨자 없음</string>
+    <string name="ranking_reset_game">게임 초기화</string>
+    <string name="ranking_reset_confirm_title">게임을 초기화할까요?</string>
+    <string name="ranking_reset_confirm_body">모든 참가자 점수, 코인, 보유 아이템 및 라운드 기록이 삭제됩니다. 인원과 룰렛 설정도 초기화됩니다.</string>
+    <string name="ranking_rank_number">%1$d위</string>
+    <string name="ranking_double_tag">x2</string>
+
+    <!-- Settings -->
+    <string name="settings_title">설정</string>
+    <string name="settings_feedback_section">효과</string>
+    <string name="settings_sound">소리 효과</string>
+    <string name="settings_sound_desc">회전 틱과 당첨 효과음</string>
+    <string name="settings_vibration">진동 효과</string>
+    <string name="settings_vibration_desc">포인터 통과 시 가벼운 진동</string>
+    <string name="settings_prices_section">상점 아이템 가격 (코인)</string>
+    <string name="settings_price_pass">PASS 가격</string>
+    <string name="settings_price_target">상대 지목 가격</string>
+    <string name="settings_price_double">더블 가격</string>
+    <string name="settings_price_saved">설정이 저장되었습니다</string>
+    <string name="settings_manage_section">현재 게임 편집</string>
+    <string name="settings_edit_players">인원 다시 설정</string>
+    <string name="settings_edit_roulette">룰렛 칸 편집</string>
+    <string name="settings_offline_note">이 앱은 100% 오프라인으로 동작하며 외부 서버로 데이터를 전송하지 않습니다.</string>
+    <string name="settings_currency_note">점수와 코인은 게임용 숫자이며 실제 돈과 무관합니다.</string>
+
+    <!-- Target Config -->
+    <string name="setup_target_title">대상 지정</string>
+    <string name="setup_target_none">지정 해제</string>
+    <string name="setup_target_selected">선택됨</string>
+    <string name="setup_target_empty">저장된 참가자가 없습니다</string>
+</resources>

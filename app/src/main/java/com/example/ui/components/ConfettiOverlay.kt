@@ -13,11 +13,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
-import com.example.ui.theme.ArcadeCoral
-import com.example.ui.theme.ArcadeGold
-import com.example.ui.theme.ArcadeLime
-import com.example.ui.theme.ArcadeTeal
-import com.example.ui.theme.ArcadeViolet
+import com.example.util.DefaultData
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -48,7 +44,7 @@ fun ConfettiBurstOverlay(
     val progress = remember { Animatable(0f) }
     val pieces = remember(triggerToken) {
         val rng = Random(triggerToken * 9973 + 17)
-        val palette = listOf(ArcadeLime, ArcadeCoral, ArcadeViolet, ArcadeTeal, ArcadeGold, Color.White)
+        val palette = DefaultData.sliceColors.map { Color(it) } + Color.White
         List(64) {
             val angle = rng.nextDouble(-PI * 0.92, -PI * 0.08).toFloat()
             ConfettiPiece(

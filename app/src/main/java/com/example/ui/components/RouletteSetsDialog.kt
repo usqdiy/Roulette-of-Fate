@@ -1,25 +1,24 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,19 +26,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.model.RouletteSet
-import com.example.ui.theme.ArcadeCoral
-import com.example.ui.theme.MidnightSurface
-import com.example.ui.theme.MidnightSurfaceHigh
 import com.example.util.DefaultData
 
-/** 저장한 세트와 기본 세트 중에서 골라 불러온다. */
+/** 저장한 세트와 기본 세트를 작은 룰렛 그림과 함께 보여 준다. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RouletteSetsDialog(
     savedSets: List<RouletteSet>,
@@ -48,66 +43,49 @@ fun RouletteSetsDialog(
     onDismiss: () -> Unit
 ) {
     var deleting by remember { mutableStateOf<RouletteSet?>(null) }
+    val sets = savedSets + DefaultData.builtInSets
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MidnightSurfaceHigh,
-        title = { Text(stringResource(R.string.sets_title), style = MaterialTheme.typography.headlineMedium) },
-        text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(savedSets + DefaultData.builtInSets, key = { it.id }) { set ->
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable {
-                                onDismiss()
-                                onPick(set)
-                            }
-                            .testTag("set_${set.id}"),
-                        color = MidnightSurface
-                    ) {
-                        Row(
-                            Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(
-                                Modifier
-                                    .weight(1f)
-                                    .padding(vertical = 6.dp)
-                            ) {
-                                Text(
-                                    set.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    stringResource(
-                                        if (set.builtIn) R.string.sets_meta_builtin else R.string.sets_meta,
-                                        set.slices.size
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (!set.builtIn) {
-                                IconButton(onClick = { deleting = set }) {
-                                    Icon(
-                                        Icons.Rounded.DeleteOutline,
-                                        contentDescription = stringResource(R.string.sets_delete, set.name),
-                                        tint = ArcadeCoral
-                                    )
-                                }
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.background
+    ) {
+        Text(
+            stringResource(R.string.sets_title),
+            style = MaterialTheme.typography.headlineLarge,
+            modifier = Modifier.padding(start = 24.dp, bottom = 14.dp)
+        )
+        LazyColumn(
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            itemsIndexed(sets, key = { _, set -> set.id }) { index, set ->
+                GroupItem(
+                    index, sets.size,
+                    onClick = {
+                        onDismiss()
+                        onPick(set)
+                    },
+                    padding = PaddingValues(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        MiniWheel(set.slices.size)
+                        Spacer(Modifier.width(14.dp))
+                        TitleAndMeta(
+                            set.name,
+                            stringResource(if (set.builtIn) R.string.sets_meta_builtin else R.string.sets_meta, set.slices.size),
+                            Modifier.weight(1f)
+                        )
+                        if (!set.builtIn) {
+                            IconButton(onClick = { deleting = set }) {
+                                Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.sets_delete, set.name))
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } }
-    )
+        }
+    }
 
     deleting?.let { set ->
         ConfirmDialog(
@@ -122,43 +100,36 @@ fun RouletteSetsDialog(
 }
 
 @Composable
+private fun MiniWheel(count: Int) {
+    val blank = remember(count) {
+        DefaultData.reindex(List(count.coerceAtMost(24)) { DefaultData.namedSlice("") })
+    }
+    MiniWheelFace(blank, Modifier.size(52.dp))
+}
+
+@Composable
 fun SaveSetDialog(existingNames: Set<String>, onSave: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf("") }
     val overwrites = name.trim() in existingNames
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MidnightSurfaceHigh,
-        title = { Text(stringResource(R.string.sets_save_title), style = MaterialTheme.typography.headlineMedium) },
-        text = {
-            OutlinedTextField(
+    AppDialog(
+        title = stringResource(R.string.sets_save_title),
+        confirmLabel = stringResource(if (overwrites) R.string.sets_overwrite else R.string.action_save),
+        onConfirm = {
+            onDismiss()
+            onSave(name)
+        },
+        onDismiss = onDismiss,
+        confirmEnabled = name.isNotBlank()
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SoftTextField(
                 value = name,
                 onValueChange = { name = it.take(20) },
-                label = { Text(stringResource(R.string.sets_name_field)) },
-                supportingText = {
-                    Text(
-                        if (overwrites) stringResource(R.string.sets_overwrite_hint) else "${name.length}/20",
-                        color = if (overwrites) ArcadeCoral else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("set_name_field")
+                label = stringResource(R.string.sets_name_field),
+                supportingText = if (overwrites) stringResource(R.string.sets_overwrite_hint) else null,
+                modifier = Modifier.testTag("set_name_field")
             )
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onDismiss()
-                    onSave(name)
-                },
-                enabled = name.isNotBlank(),
-                modifier = Modifier.testTag("set_save_confirm")
-            ) {
-                Text(stringResource(if (overwrites) R.string.sets_overwrite else R.string.action_save))
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
-    )
+        }
+    }
 }

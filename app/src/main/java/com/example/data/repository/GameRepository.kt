@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.example.data.local.ActiveRoundEntity
 import com.example.data.local.AppSettingsEntity
 import com.example.data.local.FateRouletteDatabase
+import com.example.data.local.PenaltyEntity
 import com.example.data.local.PlayerEntity
 import com.example.data.local.RouletteSetEntity
 import com.example.data.local.RouletteSliceEntity
@@ -12,11 +13,13 @@ import com.example.domain.GameRules
 import com.example.domain.model.ActiveRound
 import com.example.domain.model.AppSettings
 import com.example.domain.model.ItemType
+import com.example.domain.model.Penalty
 import com.example.domain.model.Player
 import com.example.domain.model.RouletteSet
 import com.example.domain.model.RouletteSlice
 import com.example.domain.model.RoundRecord
 import com.example.domain.model.SliceType
+import com.example.util.DefaultData
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -29,18 +32,20 @@ class GameRepository(private val db: FateRouletteDatabase) {
 
     val players: Flow<List<Player>> = dao.observePlayers().map { list -> list.map { it.toDomain() } }
     val slices: Flow<List<RouletteSlice>> = dao.observeAllSlices()
-        .map { list -> list.filter { it.setId == CURRENT }.map { it.toDomain() } }
+        .map { list -> list.filter { it.setId == CURRENT }.toWheel() }
         .distinctUntilChanged()
     val savedSets: Flow<List<RouletteSet>> = combine(dao.observeSets(), dao.observeAllSlices()) { sets, all ->
         val bySet = all.groupBy { it.setId }
-        sets.map { set -> RouletteSet(set.id, set.name, bySet[set.id].orEmpty().map { it.toDomain() }) }
+        sets.map { set -> RouletteSet(set.id, set.name, bySet[set.id].orEmpty().toWheel()) }
     }
+    /** 아직 정한 벌칙이 없으면 기본 벌칙을 쓴다. */
+    val penalties: Flow<List<Penalty>> = dao.observePenalties().map { it.toPenalties() }
     val roundRecords: Flow<List<RoundRecord>> =
         dao.observeRoundRecords().map { list -> list.map { it.toDomain() } }
     val settings: Flow<AppSettings> = dao.observeSettings().map { it?.value ?: AppSettings() }
 
     suspend fun playersOnce(): List<Player> = dao.getPlayers().map { it.toDomain() }
-    suspend fun slicesOnce(): List<RouletteSlice> = dao.getSlices(CURRENT).map { it.toDomain() }
+    suspend fun slicesOnce(): List<RouletteSlice> = dao.getSlices(CURRENT).toWheel()
     suspend fun roundCount(): Int = dao.getMaxRoundNumber()
     suspend fun settingsOnce(): AppSettings = dao.getSettings()?.value ?: AppSettings()
 
@@ -76,13 +81,18 @@ class GameRepository(private val db: FateRouletteDatabase) {
 
     suspend fun updateSlices(slices: List<RouletteSlice>) = db.withTransaction { writeSlices(CURRENT, slices) }
 
+    suspend fun updatePenalties(penalties: List<Penalty>) = db.withTransaction {
+        dao.clearPenalties()
+        dao.insertPenalties(penalties.map { PenaltyEntity(name = it.name, detail = it.detail) })
+    }
+
     private suspend fun writeSlices(setId: Long, slices: List<RouletteSlice>) {
         dao.clearSlices(setId)
         dao.insertSlices(
             slices.mapIndexed { i, s ->
                 RouletteSliceEntity(
                     setId = setId, orderIndex = i, label = s.label, score = s.score,
-                    coins = s.coins, colorHex = s.colorHex, type = s.type
+                    coins = s.coins, colorHex = s.colorHex, type = s.type, detail = s.detail
                 )
             }
         )
@@ -129,6 +139,7 @@ class GameRepository(private val db: FateRouletteDatabase) {
     suspend fun useItem(playerId: Long, itemType: ItemType, updated: ActiveRound): Boolean = db.withTransaction {
         if (dao.getActiveRound() == null) return@withTransaction false
         val player = playersOnce().firstOrNull { it.id == playerId } ?: return@withTransaction false
+        if (activeRound()?.penalty != null) return@withTransaction false
         val price = settingsOnce().priceOf(itemType)
         val paid = when {
             player.ownedCount(itemType) > 0 -> player.withOwned(itemType, -1)
@@ -140,6 +151,19 @@ class GameRepository(private val db: FateRouletteDatabase) {
         true
     }
 
+    /**
+     * 결과를 거부한다. 벌칙은 이때 하나가 뽑혀 바로 저장되므로 앱을 껐다 켜도 바뀌지 않는다.
+     * 한 번 거부하면 되돌릴 수 없다.
+     */
+    suspend fun refuse(playerIds: Set<Long>): ActiveRound? = db.withTransaction {
+        val round = activeRound() ?: return@withTransaction null
+        val refusing = playerIds intersect round.winnerIds.toSet()
+        if (refusing.isEmpty() || round.penalty != null) return@withTransaction null
+        val updated = round.copy(refusedIds = refusing, penalty = dao.getPenalties().toPenalties().random())
+        dao.putActiveRound(updated.toEntity())
+        updated
+    }
+
     /** 진행 중인 라운드가 있을 때만 지급한다. 두 번 불러도 한 번만 지급된다. */
     suspend fun confirmRound(): Boolean = db.withTransaction {
         val round = activeRound() ?: return@withTransaction false
@@ -148,18 +172,21 @@ class GameRepository(private val db: FateRouletteDatabase) {
         dao.updatePlayers(GameRules.applyRound(before, round).map { it.toEntity() })
         val winners = before.filter { it.id in round.winnerIds }
         val victim = before.firstOrNull { it.id == round.victimId }
+        val paid = round.paidWinnerIds.isNotEmpty()
         val stoleNothing = round.slice.type == SliceType.STEAL && victim == null
         dao.insertRoundRecord(
             RoundRecordEntity(
                 roundNumber = dao.getMaxRoundNumber() + 1,
                 winnerName = winners.joinToString(", ") { it.name }.ifEmpty { null },
-                victimName = victim?.name,
+                victimName = victim?.name?.takeIf { paid },
                 sliceLabel = round.slice.label,
                 sliceType = round.slice.type,
-                finalScore = if (winners.isEmpty() || stoleNothing) 0 else round.finalScore,
-                finalCoins = if (winners.isEmpty()) 0 else round.finalCoins,
-                doubled = round.doubled && winners.isNotEmpty(),
-                timestamp = System.currentTimeMillis()
+                finalScore = if (!paid || stoleNothing) 0 else round.finalScore,
+                finalCoins = if (!paid) 0 else round.finalCoins,
+                doubled = round.doubled && paid,
+                timestamp = System.currentTimeMillis(),
+                refusedNames = winners.filter { it.id in round.refusedIds }.joinToString(", ") { it.name }.ifEmpty { null },
+                penaltyName = round.penalty?.name
             )
         )
         true
@@ -176,29 +203,36 @@ class GameRepository(private val db: FateRouletteDatabase) {
     // ---- 변환 ----
 
     private fun PlayerEntity.toDomain() =
-        Player(id, seatIndex, name, colorHex, score, coins, passCount, targetCount, doubleCount, resting)
+        Player(id, seatIndex, name, DefaultData.playerColorForSeat(seatIndex), score, coins, passCount, targetCount, doubleCount, resting)
 
     private fun Player.toEntity() =
         PlayerEntity(id, seatIndex, name, colorHex, score, coins, passCount, targetCount, doubleCount, resting)
 
-    private fun RouletteSliceEntity.toDomain() =
-        RouletteSlice(id, orderIndex, label, score, coins, colorHex, type)
+    /** 색은 늘 순서에 맞춰 다시 매긴다. 예전 버전에서 저장한 룰렛도 새 색으로 보인다. */
+    private fun List<RouletteSliceEntity>.toWheel(): List<RouletteSlice> =
+        DefaultData.reindex(map { RouletteSlice(it.id, it.orderIndex, it.label, it.score, it.coins, it.colorHex, it.type, it.detail) })
+
+    private fun List<PenaltyEntity>.toPenalties(): List<Penalty> =
+        map { Penalty(it.name, it.detail) }.ifEmpty { DefaultData.penalties }
 
     private fun RoundRecordEntity.toDomain() = RoundRecord(
-        id, roundNumber, winnerName, victimName, sliceLabel, sliceType, finalScore, finalCoins, doubled, timestamp
+        id, roundNumber, winnerName, victimName, sliceLabel, sliceType, finalScore, finalCoins, doubled,
+        refusedNames, penaltyName, timestamp
     )
 
     private fun ActiveRound.toEntity() = ActiveRoundEntity(
         label = slice.label, score = slice.score, coins = slice.coins, colorHex = slice.colorHex,
         type = slice.type, orderIndex = slice.orderIndex, winnerIds = winnerIds.joinToString(","),
         mode = mode, excludedIds = excludedIds.joinToString(","), doubled = doubled,
-        victimId = victimId, stopAngle = stopAngle
+        victimId = victimId, stopAngle = stopAngle, detail = slice.detail,
+        refusedIds = refusedIds.joinToString(","), penaltyName = penalty?.name, penaltyDetail = penalty?.detail
     )
 
     private fun ActiveRoundEntity.toDomain() = ActiveRound(
-        slice = RouletteSlice(0L, orderIndex, label, score, coins, colorHex, type),
+        slice = RouletteSlice(0L, orderIndex, label, score, coins, DefaultData.currentColor(colorHex, orderIndex), type, detail),
         winnerIds = winnerIds.toIds(), mode = mode, excludedIds = excludedIds.toIds().toSet(),
-        doubled = doubled, victimId = victimId, stopAngle = stopAngle
+        doubled = doubled, victimId = victimId, stopAngle = stopAngle,
+        refusedIds = refusedIds.toIds().toSet(), penalty = penaltyName?.let { Penalty(it, penaltyDetail.orEmpty()) }
     )
 
     private fun String.toIds(): List<Long> = split(",").mapNotNull { it.toLongOrNull() }

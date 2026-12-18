@@ -8,7 +8,7 @@ import com.example.domain.model.SliceType
 object GameRules {
     /** 라운드 결과를 점수와 코인에 반영한 새 참가자 목록을 돌려준다. */
     fun applyRound(players: List<Player>, round: ActiveRound): List<Player> {
-        val winners = round.winnerIds.toSet()
+        val winners = round.paidWinnerIds.toSet()
         val victim = round.victimId.takeIf { round.slice.type == SliceType.STEAL }
         return players.map { p ->
             when {

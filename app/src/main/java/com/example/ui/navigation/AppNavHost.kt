@@ -13,6 +13,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.ui.screens.AwardScreen
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.PenaltySetupScreen
 import com.example.ui.screens.PlayerSetupScreen
 import com.example.ui.screens.RankingScreen
 import com.example.ui.screens.RouletteSetupScreen
@@ -25,6 +26,7 @@ object Routes {
     const val HOME = "home"
     const val PLAYER_SETUP = "player_setup"
     const val ROULETTE_SETUP = "roulette_setup"
+    const val PENALTY_SETUP = "penalty_setup"
     const val GAME = "game"
     const val RANKINGS = "rankings"
     const val SETTINGS = "settings"
@@ -44,6 +46,7 @@ fun AppNavHost(
     val setupMode by viewModel.setupFlowMode.collectAsStateWithLifecycle()
     val playerDrafts by viewModel.playerDrafts.collectAsStateWithLifecycle()
     val sliceDrafts by viewModel.sliceDrafts.collectAsStateWithLifecycle()
+    val penaltyDrafts by viewModel.penaltyDrafts.collectAsStateWithLifecycle()
     val gameState by viewModel.gameState.collectAsStateWithLifecycle()
     val savedSets by viewModel.savedSets.collectAsStateWithLifecycle()
     val gameFinished by viewModel.gameFinished.collectAsStateWithLifecycle()
@@ -64,8 +67,8 @@ fun AppNavHost(
         composable(Routes.HOME) {
             HomeScreen(
                 hasSavedGame = hasValidSavedGame,
+                slices = slices,
                 playerCount = players.size,
-                sliceCount = slices.size,
                 roundCount = roundRecords.size,
                 onNewGame = {
                     viewModel.beginNewGameSetup()
@@ -114,15 +117,27 @@ fun AppNavHost(
                 savedSets = savedSets,
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
-                onSaveAndStart = {
-                    viewModel.saveSetupAndStart {
-                        if (setupMode == SetupFlowMode.EDIT_SLICES) {
-                            navController.popBackStack()
-                        } else {
-                            navController.navigate(Routes.GAME) {
-                                popUpTo(Routes.HOME) { inclusive = false }
-                            }
-                        }
+                onSubmit = {
+                    if (setupMode == SetupFlowMode.EDIT_SLICES) {
+                        viewModel.saveEditedSlices { navController.popBackStack() }
+                    } else {
+                        navController.navigate(Routes.PENALTY_SETUP)
+                    }
+                }
+            )
+        }
+
+        composable(Routes.PENALTY_SETUP) {
+            val isNewGame = setupMode == SetupFlowMode.NEW_GAME
+            PenaltySetupScreen(
+                penalties = penaltyDrafts,
+                isNewGame = isNewGame,
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onSubmit = {
+                    viewModel.savePenalties {
+                        if (isNewGame) navController.navigate(Routes.GAME) { popUpTo(Routes.HOME) }
+                        else navController.popBackStack()
                     }
                 }
             )
@@ -176,6 +191,10 @@ fun AppNavHost(
                 onEditRoulette = {
                     viewModel.beginEditSlicesSetup()
                     navController.navigate(Routes.ROULETTE_SETUP)
+                },
+                onEditPenalties = {
+                    viewModel.beginEditPenaltiesSetup()
+                    navController.navigate(Routes.PENALTY_SETUP)
                 },
                 onBack = { navController.popBackStack() }
             )

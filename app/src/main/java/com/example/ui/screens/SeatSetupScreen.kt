@@ -4,21 +4,14 @@ import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,7 +20,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -37,9 +29,9 @@ import com.example.R
 import com.example.domain.model.AppSettings
 import com.example.domain.model.Player
 import com.example.domain.model.ScreenCorner
-import com.example.ui.components.MidnightArcadeBackground
-import com.example.ui.components.ScreenTopBar
-import com.example.ui.components.SectionCard
+import com.example.ui.components.AppScreen
+import com.example.ui.components.Hint
+import com.example.ui.components.SettingsGroup
 import com.example.ui.components.SwitchRow
 import kotlin.math.roundToInt
 
@@ -58,81 +50,67 @@ fun SeatSetupScreen(
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { onBack() }
 
-    MidnightArcadeBackground {
+    AppScreen(stringResource(R.string.seat_title), onBack, subtitle = stringResource(R.string.seat_note)) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .navigationBarsPadding(),
-            horizontalAlignment = Alignment.CenterHorizontally
+            Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(30.dp)
         ) {
-            ScreenTopBar(stringResource(R.string.seat_title), onBack)
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .widthIn(max = 600.dp)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                SectionCard(stringResource(R.string.seat_skip_title)) {
-                    Hint(stringResource(R.string.seat_skip_desc))
-                    SeatChips(players, settings.dealerSeat) { seat ->
-                        onUpdate { it.copy(dealerSeat = seat ?: 0) }
-                    }
-                    Hint(stringResource(R.string.seat_corner))
-                    CornerChips(settings.dealerCorner) { corner ->
-                        // 두 기능이 같은 모서리를 쓰지 않도록 자리를 맞바꾼다.
-                        onUpdate {
-                            it.copy(
-                                dealerCorner = corner,
-                                trickCorner = if (it.trickCorner == corner) it.dealerCorner else it.trickCorner
-                            )
-                        }
+            SeatGroup(stringResource(R.string.seat_skip_title)) {
+                Hint(stringResource(R.string.seat_skip_desc))
+                SeatChips(players, settings.dealerSeat) { seat ->
+                    onUpdate { it.copy(dealerSeat = seat ?: 0) }
+                }
+                Hint(stringResource(R.string.seat_corner))
+                CornerChips(settings.dealerCorner) { corner ->
+                    // 두 기능이 같은 모서리를 쓰지 않도록 자리를 맞바꾼다.
+                    onUpdate {
+                        it.copy(
+                            dealerCorner = corner,
+                            trickCorner = if (it.trickCorner == corner) it.dealerCorner else it.trickCorner
+                        )
                     }
                 }
-                SectionCard(stringResource(R.string.seat_pick_title)) {
-                    Hint(stringResource(R.string.seat_pick_desc))
-                    SeatChips(players, settings.trickSeat, allowNone = true) { seat ->
-                        onUpdate { it.copy(trickSeat = seat) }
-                    }
-                    Hint(stringResource(R.string.seat_corner))
-                    CornerChips(settings.trickCorner) { corner ->
-                        onUpdate {
-                            it.copy(
-                                trickCorner = corner,
-                                dealerCorner = if (it.dealerCorner == corner) it.trickCorner else it.dealerCorner
-                            )
-                        }
+            }
+            SeatGroup(stringResource(R.string.seat_pick_title)) {
+                Hint(stringResource(R.string.seat_pick_desc))
+                SeatChips(players, settings.trickSeat, allowNone = true) { seat ->
+                    onUpdate { it.copy(trickSeat = seat) }
+                }
+                Hint(stringResource(R.string.seat_corner))
+                CornerChips(settings.trickCorner) { corner ->
+                    onUpdate {
+                        it.copy(
+                            trickCorner = corner,
+                            dealerCorner = if (it.dealerCorner == corner) it.trickCorner else it.dealerCorner
+                        )
                     }
                 }
-                SectionCard(stringResource(R.string.seat_touch_title)) {
-                    var size by remember { mutableFloatStateOf(settings.cornerSizeDp.toFloat()) }
-                    Hint(stringResource(R.string.seat_size, size.roundToInt()))
-                    Slider(
-                        value = size,
-                        onValueChange = { size = it },
-                        onValueChangeFinished = { onUpdate { it.copy(cornerSizeDp = size.roundToInt()) } },
-                        valueRange = 56f..88f
-                    )
-                    SwitchRow(
-                        stringResource(R.string.seat_hold_only),
-                        stringResource(R.string.seat_hold_only_desc),
-                        settings.holdOnly,
-                        { on -> onUpdate { it.copy(holdOnly = on) } }
-                    )
-                }
-                Hint(stringResource(R.string.seat_note))
+            }
+            SeatGroup(stringResource(R.string.seat_touch_title)) {
+                var size by remember { mutableFloatStateOf(settings.cornerSizeDp.toFloat()) }
+                Hint(stringResource(R.string.seat_size, size.roundToInt()))
+                Slider(
+                    value = size,
+                    onValueChange = { size = it },
+                    onValueChangeFinished = { onUpdate { it.copy(cornerSizeDp = size.roundToInt()) } },
+                    valueRange = 56f..88f
+                )
+                SwitchRow(
+                    stringResource(R.string.seat_hold_only),
+                    stringResource(R.string.seat_hold_only_desc),
+                    settings.holdOnly,
+                    { on -> onUpdate { it.copy(holdOnly = on) } }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun Hint(text: String) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
+private fun SeatGroup(title: String, content: @Composable ColumnScope.() -> Unit) =
+    SettingsGroup(title, listOf({ Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = content) }))
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

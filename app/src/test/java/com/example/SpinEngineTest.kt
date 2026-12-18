@@ -1,6 +1,6 @@
 package com.example
 
-import com.example.domain.BulkSliceParser
+import com.example.domain.BulkLines
 import com.example.domain.SpinEngine
 import com.example.domain.SpinInput
 import com.example.domain.model.Player
@@ -209,26 +209,6 @@ class SpinEngineTest {
         assertTrue(result.winnerPlayerIds.isEmpty())
     }
 
-    @Test
-    fun bulkSliceParser_parsesValidAndSkipsInvalidLines() {
-        val input = """
-            커피 쏘기,-30,10
-            노래 한 곡,50,20
-
-            잘못된형식,10
-            범위초과,1500,10
-            코인음수,10,-5
-            간식 당첨,20,30
-        """.trimIndent()
-
-        val result = BulkSliceParser.parse(input, availableSlots = 10)
-        assertEquals(3, result.slices.size)
-        assertEquals(3, result.skippedLineCount)
-        assertEquals("커피 쏘기", result.slices[0].label)
-        assertEquals(-30, result.slices[0].score)
-        assertEquals(10, result.slices[0].coins)
-    }
-
     private val mixed = SliceType.entries.mapIndexed { i, type -> makeSlices(6)[i].copy(type = type) }
 
     private fun spinMany(input: SpinInput, times: Int = 6000) =
@@ -290,9 +270,8 @@ class SpinEngineTest {
     }
 
     @Test
-    fun bulkParser_readsSliceTypes() {
-        val r = BulkSliceParser.parse("다 같이 짠,10,10,전원\n꽝,0,0,꽝\n다시,0,0,한 번 더\n이상함,1,1,없는종류", 10)
-        assertEquals(listOf(SliceType.ALL, SliceType.BLANK, SliceType.RESPIN), r.slices.map { it.type })
-        assertEquals(1, r.skippedLineCount)
+    fun bulkLines_keepEachLineAsOneName() {
+        val lines = BulkLines.parse("커피 쏘기, 두 잔\n\n  노래 한 곡  \n" + "가".repeat(80))
+        assertEquals(listOf("커피 쏘기, 두 잔", "노래 한 곡", "가".repeat(80)), lines)
     }
 }

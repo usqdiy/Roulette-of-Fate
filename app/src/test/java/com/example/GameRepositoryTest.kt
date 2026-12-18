@@ -9,6 +9,7 @@ import com.example.domain.GameRules
 import com.example.domain.model.ActiveRound
 import com.example.domain.model.AppSettings
 import com.example.domain.model.ItemType
+import com.example.domain.model.Penalty
 import com.example.domain.model.Player
 import com.example.domain.model.RouletteSlice
 import com.example.domain.model.SliceType
@@ -47,7 +48,7 @@ class GameRepositoryTest {
     fun tearDown() = db.close()
 
     private fun slice(type: SliceType, score: Int = 30, coins: Int = 10) =
-        RouletteSlice(orderIndex = 0, label = "칸", score = score, coins = coins, colorHex = 1L, type = type)
+        RouletteSlice(orderIndex = 0, label = "칸", score = score, coins = coins, colorHex = DefaultData.sliceColors[0], type = type)
 
     private suspend fun ids() = repo.playersOnce().map { it.id }
 
@@ -161,5 +162,56 @@ class GameRepositoryTest {
     fun ranking_sharesPlaceOnTies() {
         val players = listOf(10, 30, 30, 5).mapIndexed { i, s -> Player(i + 1L, i, "$i", 1L, score = s) }
         assertEquals(listOf(1, 1, 3, 4), GameRules.ranked(players).map { it.first })
+    }
+
+    @Test
+    fun refusing_givesAPenaltyInsteadOfReward_andCannotBeRepeated() = runBlocking {
+        val id = ids().first()
+        repo.updatePenalties(listOf(Penalty("춤추기", "1분 동안")))
+        repo.beginRound(ActiveRound(slice(SliceType.NORMAL), listOf(id)))
+        val refused = repo.refuse(setOf(id))!!
+        assertEquals(Penalty("춤추기", "1분 동안"), refused.penalty)
+        assertEquals(refused, GameRepository(db).activeRound())
+        assertNull(repo.refuse(setOf(id)))
+        assertTrue(repo.confirmRound())
+        assertEquals(0 to 0, repo.playersOnce().first().let { it.score to it.coins })
+        val record = repo.roundRecords.first().single()
+        assertEquals("가" to "춤추기", record.refusedNames to record.penaltyName)
+        assertEquals(0, record.finalScore)
+    }
+
+    @Test
+    fun refusing_inAGroup_onlyAffectsThoseWhoRefuse() = runBlocking {
+        repo.beginRound(ActiveRound(slice(SliceType.ALL), ids()))
+        repo.refuse(setOf(ids()[1]))
+        repo.confirmRound()
+        assertEquals(listOf(30, 0, 30), repo.playersOnce().map { it.score })
+    }
+
+    @Test
+    fun refusingASteal_takesNothingFromTheVictim() = runBlocking {
+        val (a, b) = ids()
+        repo.beginRound(ActiveRound(slice(SliceType.STEAL), listOf(a), victimId = b))
+        repo.refuse(setOf(a))
+        repo.confirmRound()
+        assertEquals(listOf(0, 0, 0), repo.playersOnce().map { it.score })
+    }
+
+    @Test
+    fun onlyWinnersCanRefuse_andSomePenaltyAlwaysExists() = runBlocking {
+        val (a, b) = ids()
+        repo.beginRound(ActiveRound(slice(SliceType.NORMAL), listOf(a)))
+        assertNull(repo.refuse(setOf(b)))
+        assertTrue(repo.penalties.first().isNotEmpty())
+        assertTrue(repo.refuse(setOf(a))!!.penalty!!.name.isNotBlank())
+    }
+
+    @Test
+    fun longDescription_survivesSavingAndRecovery() = runBlocking {
+        val long = "아주 긴 설명입니다.\n".repeat(5000)
+        repo.updateSlices(List(2) { slice(SliceType.NORMAL).copy(detail = long) })
+        assertEquals(long, repo.slicesOnce().first().detail)
+        repo.beginRound(ActiveRound(repo.slicesOnce().first(), listOf(ids()[0])))
+        assertEquals(long, repo.activeRound()!!.slice.detail)
     }
 }

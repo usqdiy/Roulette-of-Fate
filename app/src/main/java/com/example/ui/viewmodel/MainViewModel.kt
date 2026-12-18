@@ -15,6 +15,7 @@ import com.example.domain.SpinInput
 import com.example.domain.model.ActiveRound
 import com.example.domain.model.AppSettings
 import com.example.domain.model.ItemType
+import com.example.domain.model.Penalty
 import com.example.domain.model.Player
 import com.example.domain.model.RouletteSet
 import com.example.domain.model.RouletteSlice
@@ -38,7 +39,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
-enum class SetupFlowMode { NEW_GAME, EDIT_PLAYERS, EDIT_SLICES }
+enum class SetupFlowMode { NEW_GAME, EDIT_PLAYERS, EDIT_SLICES, EDIT_PENALTIES }
 
 enum class GamePhase { IDLE, SPINNING_WHEEL, DRAWING_NAME, RESULT_READY }
 
@@ -88,6 +89,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _sliceDrafts = MutableStateFlow(DefaultData.defaultSlices())
     val sliceDrafts: StateFlow<List<RouletteSlice>> = _sliceDrafts.asStateFlow()
+
+    private val _penaltyDrafts = MutableStateFlow(DefaultData.penalties)
+    val penaltyDrafts: StateFlow<List<Penalty>> = _penaltyDrafts.asStateFlow()
+    private val penalties: StateFlow<List<Penalty>> = repository.penalties.eager(DefaultData.penalties)
 
     private val _gameState = MutableStateFlow(SpinGameState())
     val gameState: StateFlow<SpinGameState> = _gameState.asStateFlow()
@@ -139,6 +144,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // 지난 게임의 이름과 룰렛을 그대로 불러와 다시 입력하지 않게 한다.
         _playerDrafts.value = currentPlayerDrafts()
         _sliceDrafts.value = slices.value.ifEmpty { DefaultData.defaultSlices() }
+        _penaltyDrafts.value = penalties.value
+    }
+
+    fun beginEditPenaltiesSetup() {
+        _setupFlowMode.value = SetupFlowMode.EDIT_PENALTIES
+        _penaltyDrafts.value = penalties.value
     }
 
     fun beginEditPlayersSetup() {
@@ -200,6 +211,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _sliceDrafts.update { DefaultData.reindex((it + added).take(SpinEngine.MAX_SLICES)) }
     }
 
+    fun appendSliceNames(names: List<String>) = appendSliceDrafts(names.map(DefaultData::namedSlice))
+
     fun updateSliceDraft(index: Int, slice: RouletteSlice) {
         _sliceDrafts.update { list ->
             DefaultData.reindex(list.mapIndexed { i, old -> if (i == index) slice else old })
@@ -243,18 +256,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveSetupAndStart(onComplete: () -> Unit) {
-        val drafts = _sliceDrafts.value
-        if (!isPlayable(drafts)) return
+    fun saveEditedSlices(onComplete: () -> Unit) {
+        if (!isPlayable(_sliceDrafts.value)) return
         work {
-            if (_setupFlowMode.value == SetupFlowMode.EDIT_SLICES) {
-                repository.updateSlices(drafts)
-            } else {
-                repository.startNewGame(resolvedPlayers(_playerDrafts.value), drafts)
-                resetRoundState()
-            }
+            repository.updateSlices(_sliceDrafts.value)
             onComplete()
         }
+    }
+
+    // ---- 벌칙 ----
+
+    fun appendPenalties(names: List<String>) = _penaltyDrafts.update { list -> list + names.map { Penalty(it) } }
+
+    fun updatePenalty(index: Int, penalty: Penalty) =
+        _penaltyDrafts.update { list -> list.mapIndexed { i, old -> if (i == index) penalty else old } }
+
+    /** 거부했을 때 쓸 벌칙이 하나는 있어야 한다. */
+    fun removePenalty(index: Int) =
+        _penaltyDrafts.update { list -> if (list.size <= 1) list else list.filterIndexed { i, _ -> i != index } }
+
+    /** 새 게임이면 여기서 시작하고, 편집 중이면 벌칙만 저장한다. */
+    fun savePenalties(onComplete: () -> Unit) = work {
+        repository.updatePenalties(_penaltyDrafts.value)
+        if (_setupFlowMode.value == SetupFlowMode.NEW_GAME) {
+            repository.startNewGame(resolvedPlayers(_playerDrafts.value), _sliceDrafts.value)
+            resetRoundState()
+        }
+        onComplete()
     }
 
     // ---- 모서리 입력 ----
@@ -264,6 +292,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val cornerPresses = mutableMapOf<ScreenCorner, CornerPress>()
 
     fun onCornerDown(corner: ScreenCorner) {
+        if (_gameState.value.phase != GamePhase.IDLE) return
         cornerPresses[corner] = CornerPress(held = true, downAt = SystemClock.elapsedRealtime())
     }
 
@@ -446,6 +475,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         work {
             repository.beginRound(round)
             _gameState.update { it.copy(round = round) }
+        }
+    }
+
+    /** 거부한 사람은 점수와 코인 대신 벌칙을 받는다. */
+    fun refuse(playerIds: Set<Long>) {
+        if (readyRound() == null) return
+        work {
+            val updated = repository.refuse(playerIds) ?: return@work
+            _gameState.update { it.copy(round = updated, showTargetPicker = false) }
         }
     }
 

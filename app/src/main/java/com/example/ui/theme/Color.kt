@@ -2,27 +2,20 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Midnight Arcade Core Palette
-val MidnightBg = Color(0xFF0C1226)
-val MidnightSurface = Color(0xFF141C38)
-val MidnightSurfaceHigh = Color(0xFF1C264A)
-val MidnightSurfaceHighest = Color(0xFF27335E)
-val MidnightOutline = Color(0xFF39477A)
-val MidnightOutlineSubtle = Color(0xFF253159)
+/** 룰렛 색 위에 올라가는 글자. 밝은 화면과 어두운 화면에서 똑같이 쓴다. */
+val Ink = Color(0xFF1B1A21)
 
-// Expressive Accents
-val ArcadeCoral = Color(0xFFFF5E6C)
-val ArcadeCoralContainer = Color(0xFF4A1822)
-val ArcadeLime = Color(0xFFC6FF4D)
-val ArcadeLimeContainer = Color(0xFF293D0B)
-val ArcadeViolet = Color(0xFF8B5CF6)
-val ArcadeVioletContainer = Color(0xFF2E1A5E)
-val ArcadeTeal = Color(0xFF2DD4BF)
-val ArcadeGold = Color(0xFFFFC857)
-val ArcadeGoldContainer = Color(0xFF453108)
+val LightPage = Color(0xFFF3F2F8)
+val LightCard = Color(0xFFFFFFFF)
+val LightInset = Color(0xFFE7E5EF)
+val LightMuted = Color(0xFF5D5A69)
+val LightLine = Color(0xFFC9C6D6)
+val LightAlert = Color(0xFFB3261E)
 
-// Text Colors (High contrast on deep navy)
-val TextPrimary = Color(0xFFF4F6FF)
-val TextSecondary = Color(0xFFB3BEE0)
-val TextMuted = Color(0xFF7D89B2)
-val DarkOnAccent = Color(0xFF0B1021)
+val DarkPage = Color(0xFF15141A)
+val DarkCard = Color(0xFF212028)
+val DarkInset = Color(0xFF302E39)
+val DarkText = Color(0xFFF2F0F8)
+val DarkMuted = Color(0xFFB7B3C4)
+val DarkLine = Color(0xFF4B4857)
+val DarkAlert = Color(0xFFFFB4AB)

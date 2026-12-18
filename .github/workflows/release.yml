@@ -33,7 +33,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cat > notes.md <<'NOTES'
+          cp CHANGES.md notes.md
+          cat >> notes.md <<'NOTES'
+
           **설치 방법**
 
           1. 아래 Assets에서 `fate-roulette.apk`를 눌러 내려받습니다.

@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.PrimaryKey
@@ -31,7 +32,15 @@ data class RouletteSliceEntity(
     val score: Int,
     val coins: Int,
     val colorHex: Long,
-    val type: SliceType
+    val type: SliceType,
+    @ColumnInfo(defaultValue = "") val detail: String
+)
+
+@Entity(tableName = "penalties")
+data class PenaltyEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val detail: String
 )
 
 @Entity(tableName = "roulette_sets")
@@ -51,7 +60,9 @@ data class RoundRecordEntity(
     val finalScore: Int,
     val finalCoins: Int,
     val doubled: Boolean,
-    val timestamp: Long
+    val timestamp: Long,
+    val refusedNames: String?,
+    val penaltyName: String?
 )
 
 @Entity(tableName = "active_round")
@@ -68,7 +79,11 @@ data class ActiveRoundEntity(
     val excludedIds: String,
     val doubled: Boolean,
     val victimId: Long?,
-    val stopAngle: Float
+    val stopAngle: Float,
+    @ColumnInfo(defaultValue = "") val detail: String,
+    @ColumnInfo(defaultValue = "") val refusedIds: String,
+    val penaltyName: String?,
+    val penaltyDetail: String?
 )
 
 @Entity(tableName = "app_settings")

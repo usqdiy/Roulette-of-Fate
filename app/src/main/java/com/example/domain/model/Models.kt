@@ -1,17 +1,14 @@
 package com.example.domain.model
 
+/** 저장소가 한 번에 읽을 수 있는 크기를 넘지 않게 하는 안전선. 책 한 권 분량이라 평소에는 닿지 않는다. */
+const val MAX_DETAIL = 200_000
+
 enum class SpinMode { NORMAL, DEALER, TRICK }
 
 enum class ItemType { PASS, TARGET, DOUBLE }
 
-/** 칸의 종류. [korean]은 일괄 붙여넣기에서 쓰는 이름이다. */
-enum class SliceType(val korean: String) {
-    NORMAL("일반"),
-    ALL("전원"),
-    TWO("2명"),
-    STEAL("뺏기"),
-    BLANK("꽝"),
-    RESPIN("한번더");
+enum class SliceType {
+    NORMAL, ALL, TWO, STEAL, BLANK, RESPIN;
 
     /** 당첨자 한 명이 정해지는 칸. 아이템은 이런 칸에서만 쓸 수 있다. */
     val hasSingleWinner: Boolean get() = this == NORMAL || this == STEAL
@@ -53,8 +50,13 @@ data class RouletteSlice(
     val score: Int,
     val coins: Int,
     val colorHex: Long,
-    val type: SliceType = SliceType.NORMAL
+    val type: SliceType = SliceType.NORMAL,
+    /** 상세 설명. 길이 제한 없이 쓴다. */
+    val detail: String = ""
 )
+
+/** 결과를 거부한 사람이 받는 벌칙 */
+data class Penalty(val name: String, val detail: String = "")
 
 data class RouletteSet(
     val id: Long,
@@ -73,6 +75,8 @@ data class RoundRecord(
     val finalScore: Int,
     val finalCoins: Int,
     val doubled: Boolean,
+    val refusedNames: String? = null,
+    val penaltyName: String? = null,
     val timestamp: Long = System.currentTimeMillis()
 )
 
@@ -87,8 +91,13 @@ data class ActiveRound(
     val excludedIds: Set<Long> = emptySet(),
     val doubled: Boolean = false,
     val victimId: Long? = null,
-    val stopAngle: Float = 0f
+    val stopAngle: Float = 0f,
+    /** 결과를 거부한 당첨자. 점수와 코인 대신 [penalty]를 받는다. */
+    val refusedIds: Set<Long> = emptySet(),
+    val penalty: Penalty? = null
 ) {
+    val paidWinnerIds: List<Long> get() = winnerIds.filter { it !in refusedIds }
+
     val singleWinnerId: Long?
         get() = if (slice.type.hasSingleWinner) winnerIds.firstOrNull() else null
 

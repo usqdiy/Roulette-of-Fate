@@ -1,19 +1,31 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -21,15 +33,15 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,77 +49,207 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.model.Player
-import com.example.ui.theme.ArcadeCoral
-import com.example.ui.theme.DarkOnAccent
-import com.example.ui.theme.MidnightSurface
-import com.example.ui.theme.MidnightSurfaceHigh
-import com.example.ui.theme.NumericFontFamily
+import com.example.ui.theme.Ink
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
 
+/** 큰 제목이 왼쪽에 놓이는 기본 화면 틀. 아래 버튼은 스크롤과 상관없이 늘 보인다. */
 @Composable
-fun ScreenTopBar(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, backTag: String = "back_button") {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+fun AppScreen(
+    title: String,
+    onBack: () -> Unit,
+    subtitle: String? = null,
+    trailing: @Composable RowScope.() -> Unit = {},
+    bottomBar: (@Composable ColumnScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.TopCenter
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.testTag(backTag)) {
-            Icon(
-                Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = stringResource(R.string.action_back),
-                tint = MaterialTheme.colorScheme.onBackground
-            )
+        Column(
+            Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .imePadding()
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 16.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.action_back))
+                }
+                Spacer(Modifier.weight(1f))
+                trailing()
+            }
+            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.displaySmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.semantics { heading() }
+                )
+                if (subtitle != null) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+            }
+            Column(Modifier.weight(1f).fillMaxWidth(), content = content)
+            if (bottomBar != null) {
+                Column(
+                    Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    content = bottomBar
+                )
+            }
         }
-        Spacer(Modifier.width(6.dp))
-        Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
     }
 }
 
-/** 참가자 색 동그라미와 자리 번호 */
+/** 누르는 동안 알약 모양이 네모에 가까워지는 큰 버튼 */
 @Composable
-fun PlayerBadge(player: Player, size: Dp = 34.dp) {
+fun BigButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    quiet: Boolean = false,
+    icon: ImageVector? = null,
+    minHeight: Dp = 60.dp
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val corner by animateDpAsState(
+        if (pressed) 16.dp else 32.dp,
+        spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
+        label = "corner"
+    )
+    val colors = MaterialTheme.colorScheme
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = interaction,
+        shape = RoundedCornerShape(corner.coerceAtLeast(0.dp)),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (quiet) colors.surfaceVariant else colors.primary,
+            contentColor = if (quiet) colors.onSurface else colors.onPrimary
+        ),
+        modifier = modifier.heightIn(min = minHeight)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+    }
+}
+
+/** 이어진 목록의 모서리. 묶음의 바깥은 둥글고 안쪽은 거의 직각이다. */
+fun groupShape(index: Int, count: Int): Shape {
+    val outer = 26.dp
+    val inner = 6.dp
+    val top = if (index == 0) outer else inner
+    val bottom = if (index == count - 1) outer else inner
+    return RoundedCornerShape(top, top, bottom, bottom)
+}
+
+@Composable
+fun GroupItem(
+    index: Int,
+    count: Int,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    padding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val shape = groupShape(index, count)
+    val body: @Composable () -> Unit = { Column(Modifier.fillMaxWidth().padding(padding), content = content) }
+    if (onClick == null) {
+        Surface(modifier.fillMaxWidth(), shape, MaterialTheme.colorScheme.surface, content = body)
+    } else {
+        Surface(onClick, modifier.fillMaxWidth(), shape = shape, color = MaterialTheme.colorScheme.surface, content = body)
+    }
+}
+
+/** 제목이 붙은 설정 묶음. [rows] 하나가 한 줄이 된다. */
+@Composable
+fun SettingsGroup(title: String, rows: List<@Composable ColumnScope.() -> Unit>) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier
+                .padding(start = 4.dp, bottom = 8.dp)
+                .semantics { heading() }
+        )
+        rows.forEachIndexed { i, row -> GroupItem(i, rows.size, content = row) }
+    }
+}
+
+/** 물결 테두리의 둥근 도형. 당첨자와 1등에게만 쓴다. */
+val WavyShape: Shape = GenericShape { size, _ ->
+    val radius = min(size.width, size.height) / 2f
+    val steps = 180
+    for (i in 0 until steps) {
+        val angle = 2.0 * PI * i / steps
+        val r = radius * (0.93 + 0.07 * cos(angle * 10))
+        val x = (size.width / 2 + r * cos(angle)).toFloat()
+        val y = (size.height / 2 + r * sin(angle)).toFloat()
+        if (i == 0) moveTo(x, y) else lineTo(x, y)
+    }
+    close()
+}
+
+@Composable
+fun NumberBadge(number: Int, color: Color, size: Dp = 40.dp, shape: Shape = CircleShape) {
     Box(
-        modifier = Modifier
+        Modifier
             .size(size)
-            .clip(CircleShape)
-            .background(Color(player.colorHex)),
+            .background(color, shape),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            "${player.seatIndex + 1}",
-            fontFamily = NumericFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = (size.value * 0.42f).sp,
-            color = DarkOnAccent
+            "$number",
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = (size.value * 0.4f).sp, lineHeight = (size.value * 0.5f).sp),
+            color = Ink
         )
     }
 }
 
 @Composable
-fun SectionCard(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MidnightSurface)
-    ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            content()
-        }
-    }
-}
+fun PlayerBadge(player: Player, size: Dp = 40.dp, shape: Shape = CircleShape) =
+    NumberBadge(player.seatIndex + 1, Color(player.colorHex), size, shape)
 
 @Composable
 fun SwitchRow(
@@ -126,18 +268,70 @@ fun SwitchRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
-            if (description != null) {
-                Text(
-                    description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            if (description != null) Hint(description)
         }
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
+}
+
+@Composable
+fun Hint(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier
+    )
+}
+
+/** 밑줄 없이 면으로만 보이는 입력칸 */
+@Composable
+fun SoftTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    placeholder: String? = null,
+    singleLine: Boolean = true,
+    minLines: Int = 1,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    isError: Boolean = false,
+    supportingText: String? = null,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    container: Color = MaterialTheme.colorScheme.surfaceVariant,
+    prefix: String? = null,
+    trailingIcon: (@Composable () -> Unit)? = null
+) {
+    val clear = Color.Transparent
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth(),
+        label = label?.let { { Text(it) } },
+        placeholder = placeholder?.let { { Text(it, style = textStyle) } },
+        singleLine = singleLine,
+        minLines = minLines,
+        maxLines = maxLines,
+        isError = isError,
+        supportingText = supportingText?.let { { Text(it) } },
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        textStyle = textStyle,
+        prefix = prefix?.let { { Text(it, style = textStyle) } },
+        trailingIcon = trailingIcon,
+        shape = RoundedCornerShape(18.dp),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = container,
+            unfocusedContainerColor = container,
+            errorContainerColor = container,
+            focusedIndicatorColor = clear,
+            unfocusedIndicatorColor = clear,
+            errorIndicatorColor = clear,
+            disabledIndicatorColor = clear
+        )
+    )
 }
 
 /** 범위 안의 숫자가 입력되면 바로 저장한다. */
@@ -151,35 +345,67 @@ fun NumberField(
 ) {
     var text by remember { mutableStateOf(initial.toString()) }
     val valid = text.toIntOrNull()?.let { it in range } == true
-    OutlinedTextField(
+    SoftTextField(
         value = text,
         onValueChange = { input ->
             text = input.filter { it.isDigit() }.take(range.last.toString().length)
             text.toIntOrNull()?.takeIf { it in range }?.let(onValue)
         },
-        label = { Text(label) },
+        modifier = modifier,
+        label = label,
         isError = !valid,
-        supportingText = if (valid) null else {
-            { Text(stringResource(R.string.number_range_hint, range.first, range.last)) }
-        },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        modifier = modifier.fillMaxWidth()
+        supportingText = if (valid) null else stringResource(R.string.number_range_hint, range.first, range.last),
+        keyboardType = KeyboardType.Number
     )
 }
 
 @Composable
 fun SavedTextField(label: String, initial: String, maxLength: Int, onValue: (String) -> Unit) {
     var text by remember { mutableStateOf(initial) }
-    OutlinedTextField(
+    SoftTextField(
         value = text,
         onValueChange = {
             text = it.take(maxLength)
             onValue(text.trim())
         },
-        label = { Text(label) },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth()
+        label = label
+    )
+}
+
+@Composable
+fun AppDialog(
+    title: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    confirmEnabled: Boolean = true,
+    danger: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surfaceContainer,
+        title = { Text(title, style = MaterialTheme.typography.headlineMedium) },
+        text = content,
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                enabled = confirmEnabled,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (danger) colors.error else colors.primary,
+                    contentColor = if (danger) colors.onError else colors.onPrimary
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("dialog_confirm_button")
+            ) { Text(confirmLabel, style = MaterialTheme.typography.labelLarge) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.action_cancel), style = MaterialTheme.typography.labelLarge)
+            }
+        }
     )
 }
 
@@ -191,27 +417,76 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     danger: Boolean = false
+) = AppDialog(
+    title = title,
+    confirmLabel = confirmLabel,
+    onConfirm = {
+        onDismiss()
+        onConfirm()
+    },
+    onDismiss = onDismiss,
+    danger = danger
+) { Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+
+/** 여러 줄을 한꺼번에 추가한다. 한 줄이 이름 하나가 되고, 나머지 설정은 목록에서 고친다. */
+@Composable
+fun BulkAddDialog(
+    title: String,
+    description: String,
+    example: String,
+    parse: (String) -> List<String>,
+    maxCount: Int,
+    onAdd: (List<String>) -> Unit,
+    onDismiss: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MidnightSurfaceHigh,
-        title = { Text(title, style = MaterialTheme.typography.headlineMedium) },
-        text = {
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    var raw by remember { mutableStateOf("") }
+    val names = remember(raw) { parse(raw) }
+    val added = names.take(maxCount)
+    AppDialog(
+        title = title,
+        confirmLabel = if (added.isEmpty()) stringResource(R.string.action_add) else stringResource(R.string.bulk_add_count, added.size),
+        onConfirm = {
+            onDismiss()
+            onAdd(added)
         },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onDismiss()
-                    onConfirm()
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (danger) ArcadeCoral else MaterialTheme.colorScheme.primary,
-                    contentColor = DarkOnAccent
-                ),
-                modifier = Modifier.testTag("dialog_confirm_button")
-            ) { Text(confirmLabel) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
-    )
+        onDismiss = onDismiss,
+        confirmEnabled = added.isNotEmpty()
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Hint(description)
+            SoftTextField(
+                value = raw,
+                onValueChange = { raw = it },
+                placeholder = example,
+                singleLine = false,
+                minLines = 6,
+                maxLines = 9,
+                modifier = Modifier.testTag("bulk_field")
+            )
+            if (names.size > maxCount) {
+                Text(
+                    stringResource(R.string.bulk_overflow, names.size - maxCount),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+    }
+}
+
+/** 이름과 그 아래 한 줄짜리 보충 설명 */
+@Composable
+fun TitleAndMeta(title: String, meta: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (meta.isNotEmpty()) {
+            Text(
+                meta,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }

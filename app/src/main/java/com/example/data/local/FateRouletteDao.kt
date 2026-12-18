@@ -48,6 +48,18 @@ interface FateRouletteDao {
     @Query("DELETE FROM roulette_sets WHERE id = :id")
     suspend fun deleteSet(id: Long)
 
+    @Query("SELECT * FROM penalties ORDER BY id ASC")
+    fun observePenalties(): Flow<List<PenaltyEntity>>
+
+    @Query("SELECT * FROM penalties ORDER BY id ASC")
+    suspend fun getPenalties(): List<PenaltyEntity>
+
+    @Insert
+    suspend fun insertPenalties(penalties: List<PenaltyEntity>)
+
+    @Query("DELETE FROM penalties")
+    suspend fun clearPenalties()
+
     @Query("SELECT * FROM round_records ORDER BY roundNumber DESC")
     fun observeRoundRecords(): Flow<List<RoundRecordEntity>>
 

@@ -143,7 +143,16 @@ private fun ResultContent(round: ActiveRound, players: List<Player>, settings: A
         ) {
             Winners(type, winners)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(round.slice.label, style = MaterialTheme.typography.headlineLarge)
+                // "한 번 더!"처럼 큰 제목과 칸 이름이 같으면 한 번만 쓴다.
+                val headline = when (type) {
+                    SliceType.ALL -> stringResource(R.string.result_everyone)
+                    SliceType.BLANK -> stringResource(R.string.result_blank)
+                    SliceType.RESPIN -> stringResource(R.string.result_respin_title)
+                    else -> null
+                }
+                if (headline?.trimEnd('!') != round.slice.label.trim()) {
+                    Text(round.slice.label, style = MaterialTheme.typography.headlineLarge)
+                }
                 DetailText(round.slice.detail)
             }
             if (type.usesScore && winners.isNotEmpty()) Amounts(round)
@@ -267,7 +276,7 @@ private fun VictimPicker(others: List<Player>, selected: Long?, onSelect: (Long)
             stringResource(if (others.isEmpty()) R.string.result_no_other_player else R.string.result_victim_title),
             style = MaterialTheme.typography.titleMedium
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             others.forEach { PersonChip(it, it.id == selected) { onSelect(it.id) } }
         }
     }
@@ -363,7 +372,7 @@ private fun RefuseDialog(winners: List<Player>, onRefuse: (Set<Long>) -> Unit, o
             Text(stringResource(R.string.refuse_body), style = MaterialTheme.typography.bodyLarge)
             if (winners.size > 1) {
                 Text(stringResource(R.string.refuse_who), style = MaterialTheme.typography.titleMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     winners.forEach { player ->
                         val selected = player.id in chosen
                         PersonChip(player, selected) { chosen = if (selected) chosen - player.id else chosen + player.id }

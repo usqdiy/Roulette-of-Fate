@@ -159,10 +159,9 @@ private fun RecordRow(record: RoundRecord) {
             TitleAndMeta(
                 when {
                     record.sliceType == SliceType.ALL && record.winnerName != null -> stringResource(R.string.result_everyone)
-                    record.victimName != null -> stringResource(R.string.ranking_stole, record.winnerName.orEmpty(), record.victimName)
                     else -> record.winnerName ?: stringResource(R.string.ranking_no_winner)
                 },
-                record.sliceLabel
+                if (record.victimName != null) stringResource(R.string.ranking_stole, record.victimName) else record.sliceLabel
             )
             if (record.refusedNames != null) {
                 Text(
@@ -173,7 +172,7 @@ private fun RecordRow(record: RoundRecord) {
                 )
             }
         }
-        if (record.winnerName != null) {
+        if (record.finalScore != 0 || record.finalCoins != 0) {
             Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text("%+d".format(record.finalScore), style = MaterialTheme.typography.titleMedium)

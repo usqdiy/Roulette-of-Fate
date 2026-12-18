@@ -319,7 +319,7 @@ fun SoftTextField(
         supportingText = supportingText?.let { { Text(it) } },
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         textStyle = textStyle,
-        prefix = prefix?.let { { Text(it) } },
+        prefix = prefix?.let { { Text(it, style = textStyle) } },
         trailingIcon = trailingIcon,
         shape = RoundedCornerShape(18.dp),
         colors = TextFieldDefaults.colors(
@@ -385,7 +385,7 @@ fun AppDialog(
     val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = colors.surface,
+        containerColor = colors.surfaceContainer,
         title = { Text(title, style = MaterialTheme.typography.headlineMedium) },
         text = content,
         confirmButton = {

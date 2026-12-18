@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.BulkLines
+import com.example.domain.model.MAX_DETAIL
 import com.example.domain.model.Penalty
 import com.example.ui.components.AppScreen
 import com.example.ui.components.BigButton
@@ -157,14 +158,14 @@ private fun PenaltySheet(
         ) {
             SoftTextField(
                 value = penalty.name,
-                onValueChange = { change(penalty.copy(name = it)) },
+                onValueChange = { change(penalty.copy(name = it.take(MAX_DETAIL))) },
                 label = stringResource(R.string.penalty_name_field),
                 textStyle = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.testTag("penalty_name_field")
             )
             SoftTextField(
                 value = penalty.detail,
-                onValueChange = { change(penalty.copy(detail = it)) },
+                onValueChange = { change(penalty.copy(detail = it.take(MAX_DETAIL))) },
                 label = stringResource(R.string.detail_field),
                 placeholder = stringResource(R.string.detail_placeholder),
                 singleLine = false,

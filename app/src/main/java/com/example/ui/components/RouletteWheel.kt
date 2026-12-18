@@ -92,7 +92,7 @@ fun RouletteWheelBoard(
             slices,
             Modifier
                 .fillMaxSize()
-                .padding(top = 14.dp, start = 7.dp, end = 7.dp)
+                .padding(top = 30.dp, start = 15.dp, end = 15.dp)
                 .graphicsLayer { rotationZ = rotation.value }
         )
         Pointer(
@@ -174,11 +174,15 @@ fun WheelFace(slices: List<RouletteSlice>, modifier: Modifier = Modifier) {
                     drawContext.canvas.nativeCanvas.drawText("${i + 1}", center.x, center.y - radius * 0.86f, paint)
                 }
             } else {
+                // 긴 이름은 먼저 글자를 줄이고, 그래도 넘치면 말줄임한다.
+                val width = paint.measureText(slice.label.take(60))
+                paint.textSize = labelSize * (room / width.coerceAtLeast(1f)).coerceIn(0.7f, 1f)
                 rotate(middle - 90f) {
                     drawContext.canvas.nativeCanvas.drawText(
-                        fit(slice.label, paint, room), center.x + radius * 0.93f, center.y + labelSize * 0.35f, paint
+                        fit(slice.label, paint, room), center.x + radius * 0.93f, center.y + paint.textSize * 0.35f, paint
                     )
                 }
+                paint.textSize = labelSize
             }
         }
         drawCircle(gap, hub + 5.dp.toPx())

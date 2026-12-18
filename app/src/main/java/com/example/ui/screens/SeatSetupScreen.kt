@@ -126,7 +126,7 @@ private fun SeatChips(
     } else {
         players.map { stringResource(R.string.seat_name, it.seatIndex + 1, it.name) }
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (allowNone) {
             FilterChip(
                 selected = selected == null,
@@ -149,7 +149,7 @@ private fun SeatChips(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CornerChips(selected: ScreenCorner, onSelect: (ScreenCorner) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         ScreenCorner.entries.forEach { corner ->
             FilterChip(
                 selected = corner == selected,

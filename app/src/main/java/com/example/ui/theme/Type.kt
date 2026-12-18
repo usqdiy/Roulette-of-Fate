@@ -5,6 +5,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -23,7 +24,8 @@ private fun style(size: Int, line: Int, weight: FontWeight, tracking: Double = 0
     lineHeight = line.sp,
     letterSpacing = tracking.sp,
     fontFeatureSettings = "tnum",
-    lineBreak = LineBreak.Heading
+    lineBreak = LineBreak.Paragraph.copy(wordBreak = LineBreak.WordBreak.Phrase),
+    localeList = LocaleList("ko")
 )
 
 val AppTypography = Typography(

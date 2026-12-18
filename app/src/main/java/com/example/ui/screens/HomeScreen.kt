@@ -72,7 +72,7 @@ fun HomeScreen(
     ) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val diameter = min(maxHeight * 1.12f, maxWidth * 1.34f)
+                val diameter = min(maxHeight - 48.dp, maxWidth * 1.34f)
                 WheelFace(
                     wheel,
                     Modifier

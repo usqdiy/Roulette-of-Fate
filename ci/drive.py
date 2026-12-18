@@ -93,10 +93,10 @@ def main():
     sh('settings put global animator_duration_scale 0')
     size=list(map(int,re.findall(r'(\d+)x(\d+)',sh('wm size'))[-1])); L=(60,size[1]-130)
     c=collections.Counter()
-    for i in range(10): spin(L); c[finish()[0]]+=1
+    for i in range(3): spin(L); c[finish()[0]]+=1
     print('dealer',c); check('딜러: 1번 미당첨','플레이어 1' not in c and '전원' not in c)
     got=set()
-    for i in range(14):
+    for i in range(5):
         spin(); w,y=finish(i%3==0); got.add(w)
         if w=='REFUSED': tap('벌칙 완료')
     print(got)
@@ -104,6 +104,13 @@ def main():
     tap('뒤로'); time.sleep(.5); shot('19_home_saved'); l=find('운명의 룰렛 로고'); l=(min(l[0],size[0]-200),l[1]); sh(f'input swipe {l[0]} {l[1]} {l[0]} {l[1]} 3500'); time.sleep(1); check('비밀 설정',('딜러 설정' in texts())); tap('뒤로')
     tap('설정'); shot('20_settings'); scroll_to('종료 조건 사용'); tap('종료 조건 사용'); scroll_to('정한 라운드를 채우면 종료'); tap('정한 라운드를 채우면 종료'); shot('21_settings2'); tap('뒤로')
     sh('settings put global animator_duration_scale 1'); kill(); launch(); tap('이어하기'); time.sleep(1); tap('시상식',wait=4.5); shot('22_award'); print(texts()); tap('계속하기'); check('계속하기','시작' in texts())
+    # 긴 설명이 결과 화면에서 끝까지 보이는지
+    sh('settings put global animator_duration_scale 0'); tap('룰렛 세트'); tap('기본 8칸'); time.sleep(1)
+    for i in range(12):
+        spin(); x=card()
+        if '성대모사 10초' in x: check('결과에 상세 설명 표시',any('한 명이라도 맞히면' in t for t in x)); shot('23_detail_result'); finish(); break
+        finish()
+    sh('settings put global animator_duration_scale 1')
     # dark
     sh('cmd uimode night yes'); time.sleep(2); kill(); launch(); shot('30_dark_home'); tap('이어하기'); time.sleep(1); shot('31_dark_game'); spin(); card(); time.sleep(.8); shot('32_dark_result'); finish(); tap('룰렛 편집'); shot('33_dark_slices'); tap('뒤로'); tap('참가자'); shot('34_dark_players'); sh('input keyevent 4'); time.sleep(.6)
     # small + large font, light

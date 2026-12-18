@@ -53,6 +53,7 @@ import com.example.domain.BulkLines
 import com.example.domain.SpinEngine
 import com.example.domain.model.RouletteSet
 import com.example.domain.model.RouletteSlice
+import com.example.domain.model.MAX_DETAIL
 import com.example.domain.model.SliceType
 import com.example.ui.components.AppScreen
 import com.example.ui.components.BigButton
@@ -260,14 +261,14 @@ private fun SliceEditorSheet(
             }
             SoftTextField(
                 value = slice.label,
-                onValueChange = { change(slice.copy(label = it.replace('\n', ' '))) },
+                onValueChange = { change(slice.copy(label = it.replace('\n', ' ').take(MAX_DETAIL))) },
                 label = stringResource(R.string.roulette_label_field),
                 textStyle = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.testTag("slice_label_field")
             )
             SoftTextField(
                 value = slice.detail,
-                onValueChange = { change(slice.copy(detail = it)) },
+                onValueChange = { change(slice.copy(detail = it.take(MAX_DETAIL))) },
                 label = stringResource(R.string.detail_field),
                 placeholder = stringResource(R.string.detail_placeholder),
                 singleLine = false,
@@ -275,7 +276,10 @@ private fun SliceEditorSheet(
                 maxLines = 10,
                 modifier = Modifier.testTag("slice_detail_field")
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 SliceType.entries.forEach { option ->
                     FilterChip(
                         selected = option == slice.type,

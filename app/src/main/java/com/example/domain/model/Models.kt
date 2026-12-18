@@ -1,5 +1,8 @@
 package com.example.domain.model
 
+/** 저장소가 한 번에 읽을 수 있는 크기를 넘지 않게 하는 안전선. 책 한 권 분량이라 평소에는 닿지 않는다. */
+const val MAX_DETAIL = 200_000
+
 enum class SpinMode { NORMAL, DEALER, TRICK }
 
 enum class ItemType { PASS, TARGET, DOUBLE }

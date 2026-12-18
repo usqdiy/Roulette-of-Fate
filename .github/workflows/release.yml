@@ -1,0 +1,49 @@
+name: Release APK
+# main에 코드가 올라갈 때마다 테스트하고 APK를 만들어 릴리즈에 올린다.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', '**.zip']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test and build
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleRelease --console=plain
+          cp app/build/outputs/apk/release/app-release.apk fate-roulette.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'NOTES'
+          **설치 방법**
+
+          1. 아래 Assets에서 `fate-roulette.apk`를 눌러 내려받습니다.
+          2. 내려받은 파일을 열고, 안내가 나오면 "이 출처 허용"을 켭니다.
+          3. 설치를 누릅니다. 새 버전은 기존 앱 위에 그대로 설치하면 데이터가 유지됩니다.
+
+          안드로이드 7.0 이상에서 동작하며 인터넷 권한을 쓰지 않습니다.
+          NOTES
+          gh release create "v1.0.$BUILD_NUMBER" fate-roulette.apk \
+            --target "$GITHUB_SHA" \
+            --title "운명의 룰렛 1.0.$BUILD_NUMBER" \
+            --notes-file notes.md \
+            --latest

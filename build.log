@@ -1,0 +1,132 @@
+Starting a Gradle Daemon (subsequent builds will be faster)
+Calculating task graph as no cached configuration is available for tasks: testDebugUnitTest assembleRelease
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:preBuild UP-TO-DATE
+> Task :app:generateReleaseAssets UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:javaPreCompileDebug FROM-CACHE
+> Task :app:mapDebugSourceSetPaths
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:generateDebugResources
+> Task :app:extractDeepLinksDebug FROM-CACHE
+> Task :app:processDebugNavigationResources
+> Task :app:compileDebugNavigationResources FROM-CACHE
+> Task :app:checkDebugAarMetadata
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebugUnitTest FROM-CACHE
+> Task :app:mergeDebugAssets
+> Task :app:preReleaseBuild UP-TO-DATE
+> Task :app:mergeReleaseJniLibFolders
+> Task :app:mergeReleaseNativeLibs
+> Task :app:packageDebugResources
+
+> Task :app:processDebugMainManifest
+/home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/AndroidManifest.xml:6:5-87 Warning:
+	uses-permission#android.permission.INTERNET was tagged at AndroidManifest.xml:6 to remove other declarations but no other declaration present
+
+> Task :app:stripReleaseDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so. Run with --info option to learn more.
+
+> Task :app:processDebugManifest
+> Task :app:processDebugManifestForPackage
+> Task :app:extractReleaseNativeSymbolTables FROM-CACHE
+> Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+
+> Task :app:processDebugUnitTestManifest
+/home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/AndroidManifest.xml:6:5-87 Warning:
+	uses-permission#android.permission.INTERNET was tagged at AndroidManifest.xml:6 to remove other declarations but no other declaration present
+/home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/build/intermediates/tmp/manifest/test/debug/tempFile2ProcessTestManifest15925634671098965813.xml:11:5-13:31 Warning:
+	uses-permission#android.permission.INTERNET was tagged at tempFile2ProcessTestManifest15925634671098965813.xml:11 to remove other declarations but no other declaration present
+
+> Task :app:generateReleaseResources FROM-CACHE
+> Task :app:parseDebugLocalResources
+> Task :app:generateDebugRFile
+> Task :app:checkReleaseDuplicateClasses
+> Task :app:processReleaseNavigationResources FROM-CACHE
+> Task :app:javaPreCompileRelease FROM-CACHE
+> Task :app:packageReleaseResources
+> Task :app:parseReleaseLocalResources FROM-CACHE
+> Task :app:generateReleaseRFile FROM-CACHE
+> Task :app:mergeReleaseArtProfile
+> Task :app:checkReleaseAarMetadata
+> Task :app:mapReleaseSourceSetPaths
+> Task :app:compileReleaseNavigationResources FROM-CACHE
+> Task :app:mergeDebugResources
+> Task :app:processDebugResources
+> Task :app:packageDebugUnitTestForUnitTest
+> Task :app:generateDebugUnitTestConfig
+> Task :app:createReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksRelease FROM-CACHE
+
+> Task :app:processReleaseMainManifest
+/home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/AndroidManifest.xml:6:5-87 Warning:
+	uses-permission#android.permission.INTERNET was tagged at AndroidManifest.xml:6 to remove other declarations but no other declaration present
+
+> Task :app:processReleaseManifest
+> Task :app:processReleaseManifestForPackage
+> Task :app:extractProguardFiles
+> Task :app:mergeReleaseStartupProfile
+> Task :app:mergeReleaseAssets
+> Task :app:compressReleaseAssets FROM-CACHE
+> Task :app:extractReleaseVersionControlInfo
+> Task :app:validateSigningRelease
+> Task :app:writeReleaseAppMetadata
+> Task :app:writeReleaseSigningConfigVersions
+> Task :app:mergeReleaseResources
+> Task :app:processReleaseResources
+> Task :app:kspDebugKotlin
+> Task :app:kspReleaseKotlin
+
+> Task :app:compileDebugKotlin
+w: file:///home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/java/com/example/ui/components/EditableList.kt:205:39 Unnecessary safe call on a non-null receiver of type 'ReorderState'.
+w: file:///home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/java/com/example/ui/screens/GameScreen.kt:253:27 Condition is always 'true'.
+w: file:///home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/java/com/example/ui/screens/PenaltySetupScreen.kt:134:81 'val Icons.Rounded.PlaylistAdd: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.PlaylistAdd.
+w: file:///home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/java/com/example/ui/screens/RouletteSetupScreen.kt:189:100 'val Icons.Rounded.PlaylistAdd: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.PlaylistAdd.
+
+> Task :app:compileReleaseKotlin
+w: file:///home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/java/com/example/ui/components/EditableList.kt:205:39 Unnecessary safe call on a non-null receiver of type 'ReorderState'.
+w: file:///home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/java/com/example/ui/screens/GameScreen.kt:253:27 Condition is always 'true'.
+w: file:///home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/java/com/example/ui/screens/PenaltySetupScreen.kt:134:81 'val Icons.Rounded.PlaylistAdd: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.PlaylistAdd.
+w: file:///home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/java/com/example/ui/screens/RouletteSetupScreen.kt:189:100 'val Icons.Rounded.PlaylistAdd: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.PlaylistAdd.
+
+> Task :app:compileReleaseJavaWithJavac NO-SOURCE
+> Task :app:mergeReleaseGeneratedProguardFiles
+> Task :app:compileDebugJavaWithJavac NO-SOURCE
+> Task :app:processReleaseJavaRes
+> Task :app:bundleDebugClassesToCompileJar
+> Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:processDebugJavaRes
+> Task :app:kspDebugUnitTestKotlin
+> Task :app:mergeReleaseJavaResource
+> Task :app:expandReleaseArtProfileWildcards
+> Task :app:generateReleaseLintVitalReportModel
+> Task :app:compileDebugUnitTestKotlin
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processDebugUnitTestJavaRes
+> Task :app:produceReleaseComposeMapping
+> Task :app:reportReleaseComposeMappingErrors
+> Task :app:testDebugUnitTest
+> Task :app:minifyReleaseWithR8
+> Task :app:lintVitalAnalyzeRelease
+> Task :app:lintVitalReportRelease
+> Task :app:lintVitalRelease
+> Task :app:convertShrunkResourcesToBinaryRelease
+> Task :app:mergeReleaseComposeMapping
+> Task :app:optimizeReleaseResources
+> Task :app:compileReleaseArtProfile
+> Task :app:packageRelease
+> Task :app:assembleRelease
+> Task :app:createReleaseApkListingFileRedirect
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run-1797640843167.json
+
+[Incubating] Problems report is available at: file:///home/runner/work/Roulette-of-Fate/Roulette-of-Fate/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 2m 21s
+79 actionable tasks: 66 executed, 13 from cache
+Configuration cache entry stored.
+total 4632
+drwxr-xr-x 3 runner runner    4096 Dec 19 00:42 .
+drwxr-xr-x 3 runner runner    4096 Dec 19 00:42 ..
+-rw-r--r-- 1 runner runner 4726425 Dec 19 00:42 app-release.apk
+drwxr-xr-x 4 runner runner    4096 Dec 19 00:42 baselineProfiles
+-rw-r--r-- 1 runner runner     713 Dec 19 00:42 output-metadata.json

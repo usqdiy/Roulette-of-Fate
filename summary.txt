@@ -1,0 +1,11 @@
+w: file:///home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/java/com/example/ui/components/EditableList.kt:205:39 Unnecessary safe call on a non-null receiver of type 'ReorderState'.
+w: file:///home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/java/com/example/ui/screens/GameScreen.kt:253:27 Condition is always 'true'.
+w: file:///home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/java/com/example/ui/screens/PenaltySetupScreen.kt:134:81 'val Icons.Rounded.PlaylistAdd: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.PlaylistAdd.
+w: file:///home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/java/com/example/ui/screens/RouletteSetupScreen.kt:189:100 'val Icons.Rounded.PlaylistAdd: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.PlaylistAdd.
+w: file:///home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/java/com/example/ui/components/EditableList.kt:205:39 Unnecessary safe call on a non-null receiver of type 'ReorderState'.
+w: file:///home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/java/com/example/ui/screens/GameScreen.kt:253:27 Condition is always 'true'.
+w: file:///home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/java/com/example/ui/screens/PenaltySetupScreen.kt:134:81 'val Icons.Rounded.PlaylistAdd: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.PlaylistAdd.
+w: file:///home/runner/work/Roulette-of-Fate/Roulette-of-Fate/app/src/main/java/com/example/ui/screens/RouletteSetupScreen.kt:189:100 'val Icons.Rounded.PlaylistAdd: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.PlaylistAdd.
+BUILD SUCCESSFUL in 2m 21s
+-rw-r--r-- 1 runner runner 4726425 Dec 19 00:42 app-release.apk
+-rw-r--r-- 1 runner runner     713 Dec 19 00:42 output-metadata.json

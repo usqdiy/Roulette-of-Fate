@@ -1,0 +1,75 @@
+Performing Streamed Install
+Success
+shot r_one
+Performing Streamed Install
+Success
+
+PASS 1.0.2에서 업데이트 후 저장 게임 유지
+shot 01_sets
+shot 02_swiped
+PASS 기본 세트 밀어서 삭제
+PASS 실행 취소로 복구
+shot 03_set_select
+PASS 길게 눌러 선택
+PASS 눌러서 추가 선택
+PASS 전체 선택
+shot 04_set_all
+PASS 선택 해제
+shot 05_rename
+['룰렛 세트', '밀면 삭제, 길게 누르면 여러 개 선택', '점심 메뉴2', '12칸', '기본 8칸', '8칸, 기본 제공', '벌칙 룰렛', '10칸, 기본 제공', '모임 룰렛', '10칸, 기본 제공']
+PASS 기본 세트 이름 바꾸기
+PASS 선택 삭제
+PASS 재시작 후에도 지워진 채
+shot 06_sets_empty
+shot 10_slices
+swipe 4
+PASS 밀기 4번 연속
+PASS 살짝 밀면 안 지워짐
+PASS 칸 밀어서 삭제
+PASS 칸 원래 자리로 복구
+['간식 쏘기', '보너스 대박', '노래 한 소절', '점수 뺏기']
+[(948, 763), (948, 974), (948, 1185), (948, 1396)]
+['보너스 대박', '노래 한 소절', '간식 쏘기', '점수 뺏기']
+PASS 끌어서 순서 바꾸기
+shot 12_reordered
+shot 13_drag_to_end
+['5', '전원 당첨', '전원 당첨, 점수 +20, 코인 10', '6', '성대모사 10초', '점수 +60, 코인 25', '누구를 따라 하는지 말하지 않고 시작합니다.\n한 명이라도 맞히면 성공입니다.', '7', '한 번 더', '한 번 더', '8', '보너스 대박', '점수 +100, 코인 40', '저장']
+['한 번 더', '한 번 더', '보너스 대박']
+PASS 끝까지 끌기
+PASS 둘 다 보임
+shot 14_slice_select
+shot 15_change
+PASS 한꺼번에 고치기
+['점수 +77, 코인 20', '점수 +77, 코인 15']
+PASS 복제
+shot 16_dup
+shot 17_leave
+PASS 나가기 확인
+NOT FOUND 취소 ['고친 내용을 저장할까요?', '저장하지 않고 나가면 고친 내용이 사라집니다.', '저장 안 함', '저장']
+shot missing_취소
+PASS 시스템 뒤로도 확인
+PASS 저장 안 하고 나감
+PASS 저장 안 함 반영
+PASS 전부 지우면 저장 막힘
+PASS 전체 삭제 취소
+PASS 되돌리면 나가기 확인 없음
+['순위', '점수', '라운드 기록', '1', '4', '플레이어 4', '20코인', '40점', '2', '1', '플레이어 1', '50코인', '20점', '3', '2', '플레이어 2', '0코인', '0점', '4', '3', '플레이어 3', '15코인', '-30점', '초기화', '시상식 열기']
+shot 20_players
+shot 21_player_removed
+PASS 참가자 밀어서 빼기
+['순위', '점수', '라운드 기록', '1', '3', '플레이어 4', '20코인', '40점', '2', '1', '플레이어 1', '50코인', '20점', '3', '2', '플레이어 3', '15코인', '-30점', '초기화', '시상식 열기']
+shot 22_rank
+PASS 벌칙 밀어서 삭제
+shot 23_penalty_select
+PASS 벌칙 비면 저장 막힘
+PASS 새 벌칙 바로 열림
+shot 24_penalty_new
+shot 25_quit
+PASS 새 게임 그만두기 확인
+PASS 홈으로
+shot r_steal
+shot r_respin
+dealer Counter({'플레이어 4': 5, '플레이어 3': 3})
+PASS 딜러: 1번 미당첨
+shot 30_dark_select
+crashes: 

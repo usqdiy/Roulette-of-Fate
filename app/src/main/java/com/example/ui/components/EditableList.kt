@@ -1,6 +1,6 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -104,6 +104,7 @@ class ReorderState(
         private set
     private var top by mutableFloatStateOf(0f)
     private var expectedIndex by mutableIntStateOf(-1)
+    private var direction = 0f
     private var scrolling: Job? = null
 
     private fun info(id: Long?) = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }
@@ -116,19 +117,24 @@ class ReorderState(
         draggedId = id
         top = item.offset.toFloat()
         expectedIndex = item.index
+        direction = 0f
         scrolling = scope.launch {
+            var last = withFrameNanos { it }
             while (true) {
-                withFrameNanos { }
+                val now = withFrameNanos { it }
+                val seconds = ((now - last) / 1e9f).coerceAtMost(0.1f)
+                last = now
                 val size = info(draggedId)?.size ?: continue
-                val start = list.layoutInfo.viewportStartOffset
-                val end = list.layoutInfo.viewportEndOffset
+                val start = list.layoutInfo.viewportStartOffset + size / 2f
+                val end = list.layoutInfo.viewportEndOffset - size / 2f
+                // 끝에 가까이 갈수록 빨리 움직이고, 끄는 방향으로만 움직인다.
                 val over = when {
-                    top < start -> top - start
-                    top + size > end -> top + size - end
+                    direction < 0 && top < start -> top - start
+                    direction > 0 && top + size > end -> top + size - end
                     else -> 0f
                 }
                 if (over != 0f) {
-                    list.scrollBy((over * 0.2f).coerceIn(-30f, 30f))
+                    list.scrollBy((over * 10f).coerceIn(-2600f, 2600f) * seconds)
                     swapIfNeeded()
                 }
             }
@@ -137,6 +143,7 @@ class ReorderState(
 
     fun dragBy(amount: Float) {
         top += amount
+        if (amount != 0f) direction = amount
         swapIfNeeded()
     }
 
@@ -251,10 +258,13 @@ private fun SwipeToDelete(
     content: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val offset = remember { Animatable(0f) }
+    val delete by rememberUpdatedState(onDelete)
+    // 손가락을 따라가는 값은 그 자리에서 바꾼다. 늦게 도착한 이동이 마무리 동작을 끊지 않게 하기 위해서다.
+    var offset by remember { mutableFloatStateOf(0f) }
+    var settling by remember { mutableStateOf<Job?>(null) }
     var width by remember { mutableIntStateOf(1) }
     val deleteLabel = stringResource(R.string.action_delete)
-    val swiping by remember { derivedStateOf { offset.value != 0f } }
+    val swiping by remember { derivedStateOf { offset != 0f } }
 
     Box(
         modifier
@@ -263,19 +273,22 @@ private fun SwipeToDelete(
                 if (enabled) customActions = listOf(CustomAccessibilityAction(deleteLabel) { onDelete(); true })
             }
             .draggable(
-                state = rememberDraggableState { delta -> scope.launch { offset.snapTo(offset.value + delta) } },
+                state = rememberDraggableState { delta -> offset += delta },
                 orientation = Orientation.Horizontal,
                 enabled = enabled,
+                onDragStarted = { settling?.cancel() },
                 onDragStopped = { velocity ->
-                    val far = abs(offset.value) > width * 0.4f
-                    val flung = abs(velocity) > 1800f && velocity.sign == offset.value.sign && abs(offset.value) > width * 0.1f
-                    if (far || flung) {
-                        offset.animateTo(offset.value.sign * width, initialVelocity = velocity)
-                        onDelete()
-                        // 지울 수 없는 줄이면 제자리로 돌아온다.
-                        delay(400)
+                    settling = scope.launch {
+                        val far = abs(offset) > width * 0.4f
+                        val flung = abs(velocity) > 1800f && velocity.sign == offset.sign && abs(offset) > width * 0.1f
+                        if (far || flung) {
+                            animate(offset, offset.sign * width) { value, _ -> offset = value }
+                            delete()
+                            // 지울 수 없는 줄이면 제자리로 돌아온다.
+                            delay(400)
+                        }
+                        animate(offset, 0f) { value, _ -> offset = value }
                     }
-                    offset.animateTo(0f)
                 }
             )
     ) {
@@ -285,9 +298,9 @@ private fun SwipeToDelete(
                     .matchParentSize()
                     .background(MaterialTheme.colorScheme.error, groupShape(index, count))
                     .padding(horizontal = 24.dp),
-                contentAlignment = if (offset.value > 0) Alignment.CenterStart else Alignment.CenterEnd
+                contentAlignment = if (offset > 0) Alignment.CenterStart else Alignment.CenterEnd
             ) { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.onError) }
         }
-        Box(Modifier.graphicsLayer { translationX = offset.value }) { content() }
+        Box(Modifier.graphicsLayer { translationX = offset }) { content() }
     }
 }

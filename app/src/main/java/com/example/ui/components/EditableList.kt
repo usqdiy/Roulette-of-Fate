@@ -81,7 +81,7 @@ class UndoHost(val snackbar: SnackbarHostState, private val scope: CoroutineScop
     fun show(message: String, undo: () -> Unit) {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            if (snackbar.showSnackbar(message, label, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) undo()
+            if (snackbar.showSnackbar(message, label, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) undo()
         }
     }
 }

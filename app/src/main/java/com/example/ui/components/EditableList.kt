@@ -205,7 +205,7 @@ fun LazyItemScope.EditableRow(
     SwipeToDelete(canDelete && !selecting && !dragged, index, count, onDelete, placement) {
         GroupItem(
             index, count, modifier,
-            onClick = if (selecting) ({ selection?.toggle(id) }) else onOpen,
+            onClick = if (selection?.active == true) ({ selection.toggle(id) }) else onOpen,
             onLongClick = selection?.let { { it.toggle(id) } },
             selected = selection != null && id in selection.ids,
             padding = padding

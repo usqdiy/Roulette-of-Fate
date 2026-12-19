@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -33,9 +34,12 @@ import com.example.R
 import com.example.domain.SpinEngine
 import com.example.ui.components.AppScreen
 import com.example.ui.components.BigButton
+import com.example.ui.components.EditableRow
 import com.example.ui.components.GroupItem
 import com.example.ui.components.NumberBadge
 import com.example.ui.components.SoftTextField
+import com.example.ui.components.rememberUndoHost
+import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.PlayerDraft
 
 @Composable
@@ -43,15 +47,20 @@ fun PlayerSetupScreen(
     drafts: List<PlayerDraft>,
     duplicateName: String?,
     isEditMode: Boolean,
-    onCountChange: (Int) -> Unit,
-    onNameChange: (Int, String) -> Unit,
+    interceptBack: Boolean,
+    viewModel: MainViewModel,
     onBack: () -> Unit,
     onSubmit: () -> Unit
 ) {
+    val undo = rememberUndoHost()
+    val resources = LocalResources.current
+
     AppScreen(
         title = stringResource(R.string.player_setup_title),
         subtitle = stringResource(R.string.player_auto_name_hint),
         onBack = onBack,
+        interceptBack = interceptBack,
+        snackbar = undo.snackbar,
         bottomBar = {
             if (duplicateName != null) {
                 Text(
@@ -81,7 +90,7 @@ fun PlayerSetupScreen(
                             modifier = Modifier.weight(1f)
                         )
                         FilledTonalIconButton(
-                            onClick = { onCountChange(drafts.size - 1) },
+                            onClick = { viewModel.setPlayerCount(drafts.size - 1) },
                             enabled = drafts.size > SpinEngine.MIN_PLAYERS,
                             modifier = Modifier.size(56.dp),
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -91,17 +100,26 @@ fun PlayerSetupScreen(
                         ) { Icon(Icons.Rounded.Remove, stringResource(R.string.player_decrease)) }
                         Spacer(Modifier.width(8.dp))
                         FilledIconButton(
-                            onClick = { onCountChange(drafts.size + 1) },
+                            onClick = { viewModel.setPlayerCount(drafts.size + 1) },
                             enabled = drafts.size < SpinEngine.MAX_PLAYERS,
                             modifier = Modifier.size(56.dp)
                         ) { Icon(Icons.Rounded.Add, stringResource(R.string.player_increase)) }
                     }
                 }
             }
-            items(drafts, key = { it.seatIndex }) { draft ->
+            items(drafts, key = { it.id }) { draft ->
                 var name by remember { mutableStateOf(draft.name) }
-                GroupItem(
-                    draft.seatIndex + 1, drafts.size + 1,
+                EditableRow(
+                    draft.id, draft.seatIndex + 1, drafts.size + 1,
+                    onOpen = null,
+                    onDelete = {
+                        val removed = viewModel.removePlayerDraft(draft.id)
+                        if (removed.isNotEmpty()) {
+                            val who = draft.name.ifBlank { resources.getString(R.string.player_name_placeholder, draft.seatIndex + 1) }
+                            undo.show(resources.getString(R.string.player_removed, who)) { viewModel.restorePlayerDrafts(removed) }
+                        }
+                    },
+                    canDelete = drafts.size > SpinEngine.MIN_PLAYERS,
                     padding = PaddingValues(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -110,7 +128,7 @@ fun PlayerSetupScreen(
                             value = name,
                             onValueChange = {
                                 name = it.take(16)
-                                onNameChange(draft.seatIndex, name)
+                                viewModel.updatePlayerDraftName(draft.id, name)
                             },
                             placeholder = stringResource(R.string.player_name_placeholder, draft.seatIndex + 1),
                             textStyle = MaterialTheme.typography.titleMedium,

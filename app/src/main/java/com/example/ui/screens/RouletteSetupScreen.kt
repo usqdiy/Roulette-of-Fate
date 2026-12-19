@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PlaylistAdd
@@ -43,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -51,56 +54,109 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.BulkLines
 import com.example.domain.SpinEngine
+import com.example.domain.model.MAX_DETAIL
 import com.example.domain.model.RouletteSet
 import com.example.domain.model.RouletteSlice
-import com.example.domain.model.MAX_DETAIL
 import com.example.domain.model.SliceType
+import com.example.ui.components.AppDialog
 import com.example.ui.components.AppScreen
 import com.example.ui.components.BigButton
 import com.example.ui.components.BulkAddDialog
-import com.example.ui.components.GroupItem
+import com.example.ui.components.CheckableBadge
+import com.example.ui.components.EditableRow
 import com.example.ui.components.Hint
 import com.example.ui.components.NumberBadge
 import com.example.ui.components.RouletteSetsDialog
 import com.example.ui.components.SaveSetDialog
+import com.example.ui.components.SelectAllButton
+import com.example.ui.components.Selection
 import com.example.ui.components.SoftTextField
 import com.example.ui.components.TitleAndMeta
+import com.example.ui.components.rememberReorderState
+import com.example.ui.components.rememberUndoHost
 import com.example.ui.viewmodel.MainViewModel
 import com.example.util.DefaultData
 import kotlin.math.abs
 
-private enum class SlicePopup { BULK, LOAD_SET, SAVE_SET }
+private enum class SlicePopup { BULK, LOAD_SET, SAVE_SET, CHANGE_SELECTED }
 
 @Composable
 fun RouletteSetupScreen(
     slices: List<RouletteSlice>,
     isEditOnlyMode: Boolean,
-    savedSets: List<RouletteSet>,
+    sets: List<RouletteSet>,
     viewModel: MainViewModel,
+    interceptBack: Boolean,
     onBack: () -> Unit,
     onSubmit: () -> Unit
 ) {
     var editing by remember { mutableStateOf<Int?>(null) }
     var popup by remember { mutableStateOf<SlicePopup?>(null) }
     val playable = MainViewModel.isPlayable(slices)
+    val selection = remember { Selection() }
+    val undo = rememberUndoHost()
+    val list = rememberLazyListState()
+    val reorder = rememberReorderState(list, viewModel::moveSliceDraftById)
+    val loadedText = stringResource(R.string.sets_loaded)
+    val resources = LocalResources.current
+
+    fun delete(ids: Set<Long>) {
+        val removed = viewModel.removeSliceDrafts(ids)
+        selection.clear()
+        if (removed.isNotEmpty()) {
+            undo.show(resources.getString(R.string.slices_deleted, removed.size)) { viewModel.restoreSliceDrafts(removed) }
+        }
+    }
+
     val hasRoom = slices.size < SpinEngine.MAX_SLICES
 
     AppScreen(
-        title = stringResource(R.string.roulette_setup_title),
-        subtitle = stringResource(R.string.roulette_setup_subtitle, slices.size),
-        onBack = onBack,
+        title = if (selection.active) stringResource(R.string.selected_count, selection.ids.size)
+        else stringResource(R.string.roulette_setup_title),
+        subtitle = if (selection.active) null else stringResource(R.string.roulette_setup_subtitle, slices.size),
+        onBack = { if (selection.active) selection.clear() else onBack() },
+        interceptBack = interceptBack || selection.active,
+        snackbar = undo.snackbar,
         trailing = {
-            IconButton(onClick = { popup = SlicePopup.LOAD_SET }) {
-                Icon(Icons.Rounded.Dashboard, stringResource(R.string.sets_load))
-            }
-            IconButton(onClick = { popup = SlicePopup.SAVE_SET }) {
-                Icon(Icons.Rounded.BookmarkAdd, stringResource(R.string.sets_save))
+            if (selection.active) {
+                SelectAllButton(selection, slices.map { it.id })
+            } else {
+                IconButton(onClick = { popup = SlicePopup.LOAD_SET }) {
+                    Icon(Icons.Rounded.Dashboard, stringResource(R.string.sets_load))
+                }
+                IconButton(onClick = { popup = SlicePopup.SAVE_SET }, enabled = slices.isNotEmpty()) {
+                    Icon(Icons.Rounded.BookmarkAdd, stringResource(R.string.sets_save))
+                }
             }
         },
         bottomBar = {
+            if (selection.active) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BigButton(
+                        stringResource(R.string.slice_duplicate),
+                        {
+                            viewModel.duplicateSliceDrafts(selection.ids)
+                            selection.clear()
+                        },
+                        Modifier.weight(1f), enabled = hasRoom, quiet = true
+                    )
+                    BigButton(
+                        stringResource(R.string.action_edit), { popup = SlicePopup.CHANGE_SELECTED },
+                        Modifier.weight(1f), quiet = true
+                    )
+                    BigButton(
+                        stringResource(R.string.action_delete), { delete(selection.ids) },
+                        Modifier.weight(1f).testTag("delete_selected_button")
+                    )
+                }
+                return@AppScreen
+            }
             if (!playable) {
                 Text(
-                    stringResource(R.string.roulette_only_respin_error),
+                    stringResource(
+                        if (slices.size < SpinEngine.MIN_SLICES) R.string.roulette_too_few_error
+                        else R.string.roulette_only_respin_error
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -114,10 +170,11 @@ fun RouletteSetupScreen(
         }
     ) {
         LazyColumn(
+            state = list,
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            item {
+            if (!selection.active) item(key = "tools") {
                 Row(Modifier.padding(bottom = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BigButton(
                         stringResource(R.string.roulette_add_slice),
@@ -133,10 +190,18 @@ fun RouletteSetupScreen(
                     )
                 }
             }
-            itemsIndexed(slices, key = { i, _ -> i }) { index, slice ->
-                GroupItem(index, slices.size, Modifier.testTag("slice_$index"), onClick = { editing = index }) {
+            itemsIndexed(slices, key = { _, slice -> slice.id }) { index, slice ->
+                EditableRow(
+                    slice.id, index, slices.size,
+                    onOpen = { editing = index },
+                    onDelete = { delete(setOf(slice.id)) },
+                    modifier = Modifier.testTag("slice_$index"),
+                    selection = selection,
+                    reorder = reorder,
+                    padding = PaddingValues(start = 18.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        NumberBadge(index + 1, Color(slice.colorHex))
+                        CheckableBadge(index + 1, Color(slice.colorHex), slice.id in selection.ids)
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             TitleAndMeta(slice.label.ifEmpty { stringResource(R.string.slice_unnamed) }, sliceMeta(slice))
@@ -157,7 +222,15 @@ fun RouletteSetupScreen(
     }
 
     editing?.takeIf { it in slices.indices }?.let { index ->
-        SliceEditorSheet(index, slices, viewModel, onMove = { editing = it }, onClose = { editing = null })
+        SliceEditorSheet(
+            index, slices, viewModel,
+            onMove = { editing = it },
+            onDelete = {
+                editing = null
+                delete(setOf(slices[index].id))
+            },
+            onClose = { editing = null }
+        )
     }
 
     when (popup) {
@@ -171,10 +244,23 @@ fun RouletteSetupScreen(
             onDismiss = { popup = null }
         )
         SlicePopup.LOAD_SET -> RouletteSetsDialog(
-            savedSets, onPick = viewModel::loadSetIntoDraft, onDelete = viewModel::deleteSet, onDismiss = { popup = null }
+            sets, viewModel,
+            onPick = { set ->
+                val before = viewModel.loadSetIntoDraft(set)
+                undo.show(loadedText.format(set.name)) { viewModel.replaceSliceDrafts(before) }
+            },
+            onDismiss = { popup = null }
         )
         SlicePopup.SAVE_SET -> SaveSetDialog(
-            savedSets.map { it.name }.toSet(), onSave = viewModel::saveDraftAsSet, onDismiss = { popup = null }
+            sets.filterNot { it.builtIn }.map { it.name }.toSet(), onSave = viewModel::saveDraftAsSet, onDismiss = { popup = null }
+        )
+        SlicePopup.CHANGE_SELECTED -> ChangeSelectedDialog(
+            count = selection.ids.size,
+            onApply = { type, score, coins ->
+                viewModel.changeSliceDrafts(selection.ids, type, score, coins)
+                selection.clear()
+            },
+            onDismiss = { popup = null }
         )
         null -> Unit
     }
@@ -217,6 +303,7 @@ private fun SliceEditorSheet(
     slices: List<RouletteSlice>,
     viewModel: MainViewModel,
     onMove: (Int) -> Unit,
+    onDelete: () -> Unit,
     onClose: () -> Unit
 ) {
     // 한글 조합이 끊기지 않도록 입력 중인 값은 이 화면이 직접 들고 있는다.
@@ -227,7 +314,7 @@ private fun SliceEditorSheet(
     }
     // 이름을 비운 채 닫으면 그 칸은 남기지 않는다.
     fun close() {
-        if (slice.label.isBlank()) viewModel.removeSliceDraft(index)
+        if (slice.label.isBlank()) viewModel.removeSliceDrafts(setOf(slice.id))
         onClose()
     }
 
@@ -255,9 +342,10 @@ private fun SliceEditorSheet(
                     enabled = index < slices.lastIndex
                 ) { Icon(Icons.Rounded.ArrowDownward, stringResource(R.string.roulette_move_down)) }
                 IconButton(
-                    onClick = { viewModel.removeSliceDraft(index); onClose() },
-                    enabled = slices.size > SpinEngine.MIN_SLICES
-                ) { Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.action_delete)) }
+                    onClick = { viewModel.duplicateSliceDrafts(setOf(slice.id)); onMove(index + 1) },
+                    enabled = slices.size < SpinEngine.MAX_SLICES && slice.label.isNotBlank()
+                ) { Icon(Icons.Rounded.ContentCopy, stringResource(R.string.slice_duplicate)) }
+                IconButton(onClick = onDelete) { Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.action_delete)) }
             }
             SoftTextField(
                 value = slice.label,
@@ -354,6 +442,65 @@ private fun AmountField(label: String, value: Int, range: IntRange, onValue: (In
         }
         IconButton(onClick = { set(current() + 10) }) {
             Icon(Icons.Rounded.Add, stringResource(R.string.amount_increase, label))
+        }
+    }
+}
+
+/** 고른 칸을 한꺼번에 고친다. 비워 둔 항목은 칸마다 원래 값을 지킨다. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChangeSelectedDialog(count: Int, onApply: (SliceType?, Int?, Int?) -> Unit, onDismiss: () -> Unit) {
+    var type by remember { mutableStateOf<SliceType?>(null) }
+    var score by remember { mutableStateOf("") }
+    var negative by remember { mutableStateOf(false) }
+    var coins by remember { mutableStateOf("") }
+    val keep = stringResource(R.string.change_keep)
+
+    AppDialog(
+        title = stringResource(R.string.change_title, count),
+        confirmLabel = stringResource(R.string.change_apply),
+        onConfirm = {
+            onDismiss()
+            onApply(type, score.toIntOrNull()?.let { if (negative) -it else it }, coins.toIntOrNull())
+        },
+        onDismiss = onDismiss,
+        confirmEnabled = type != null || score.isNotEmpty() || coins.isNotEmpty()
+    ) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Hint(stringResource(R.string.change_desc))
+            SoftTextField(
+                value = score,
+                onValueChange = { input -> score = input.filter { it.isDigit() }.take(3) },
+                label = stringResource(R.string.roulette_score_field),
+                placeholder = keep,
+                keyboardType = KeyboardType.Number,
+                prefix = if (score.isEmpty()) null else if (negative) "−" else "+",
+                trailingIcon = { TextButton(onClick = { negative = !negative }) { Text(stringResource(R.string.roulette_flip_sign)) } },
+                modifier = Modifier.testTag("change_score_field")
+            )
+            SoftTextField(
+                value = coins,
+                onValueChange = { input -> coins = input.filter { it.isDigit() }.take(3) },
+                label = stringResource(R.string.roulette_coins_field),
+                placeholder = keep,
+                keyboardType = KeyboardType.Number
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SliceType.entries.forEach { option ->
+                    FilterChip(
+                        selected = option == type,
+                        onClick = { type = if (type == option) null else option },
+                        label = { Text(stringResource(option.titleRes()), style = MaterialTheme.typography.labelLarge) },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    )
+                }
+            }
         }
     }
 }

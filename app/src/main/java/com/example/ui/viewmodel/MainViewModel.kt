@@ -43,7 +43,8 @@ enum class SetupFlowMode { NEW_GAME, EDIT_PLAYERS, EDIT_SLICES, EDIT_PENALTIES }
 
 enum class GamePhase { IDLE, SPINNING_WHEEL, DRAWING_NAME, RESULT_READY }
 
-data class PlayerDraft(val seatIndex: Int, val name: String, val colorHex: Long)
+/** [id]는 목록에서 줄을 구분하는 값, [playerId]는 지금 게임에 있는 사람이면 그 사람의 id */
+data class PlayerDraft(val seatIndex: Int, val name: String, val colorHex: Long, val id: Long, val playerId: Long = 0L)
 
 data class SpinGameState(
     val phase: GamePhase = GamePhase.IDLE,
@@ -68,7 +69,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val players: StateFlow<List<Player>> = repository.players.eager(emptyList())
     val slices: StateFlow<List<RouletteSlice>> = repository.slices.eager(emptyList())
-    val savedSets: StateFlow<List<RouletteSet>> = repository.savedSets.eager(emptyList())
+    /** 직접 저장한 세트와 지우지 않은 기본 세트 */
+    val sets: StateFlow<List<RouletteSet>> = combine(repository.savedSets, repository.settings) { saved, s ->
+        saved + DefaultData.builtInSets.filter { it.id !in s.hiddenSetIds }
+    }.eager(DefaultData.builtInSets)
     val roundRecords: StateFlow<List<RoundRecord>> = repository.roundRecords.eager(emptyList())
     val settings: StateFlow<AppSettings> = repository.settings.eager(AppSettings())
 
@@ -137,55 +141,71 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         1f
     ) <= 0f
 
+    // ---- 편집 중인 목록 ----
+
+    private data class DraftContent(val players: List<String>, val slices: List<RouletteSlice>, val penalties: List<Penalty>)
+
+    private var original: DraftContent? = null
+
+    private fun draftContent() = DraftContent(
+        _playerDrafts.value.map { it.name },
+        _sliceDrafts.value.map { it.copy(id = 0L) },
+        _penaltyDrafts.value.map { it.copy(id = 0L) }
+    )
+
+    /** 편집을 시작한 뒤로 달라진 내용이 있는지 */
+    fun hasUnsavedChanges(): Boolean = original != null && original != draftContent()
+
+    private fun List<RouletteSlice>.withNewIds() = map { it.copy(id = newDraftId()) }
+
+    private fun beginSetup(mode: SetupFlowMode) {
+        _setupFlowMode.value = mode
+        // 지난 게임의 이름과 룰렛을 그대로 불러와 다시 입력하지 않게 한다.
+        _playerDrafts.value = currentPlayerDrafts(keepAutoNames = mode == SetupFlowMode.EDIT_PLAYERS)
+        _sliceDrafts.value = slices.value.ifEmpty { DefaultData.defaultSlices() }.withNewIds()
+        _penaltyDrafts.value = penalties.value.map { it.copy(id = newDraftId()) }
+        original = draftContent()
+    }
+
+    fun beginNewGameSetup() = beginSetup(SetupFlowMode.NEW_GAME)
+    fun beginEditPlayersSetup() = beginSetup(SetupFlowMode.EDIT_PLAYERS)
+    fun beginEditSlicesSetup() = beginSetup(SetupFlowMode.EDIT_SLICES)
+    fun beginEditPenaltiesSetup() = beginSetup(SetupFlowMode.EDIT_PENALTIES)
+
     // ---- 인원 설정 ----
 
-    fun beginNewGameSetup() {
-        _setupFlowMode.value = SetupFlowMode.NEW_GAME
-        // 지난 게임의 이름과 룰렛을 그대로 불러와 다시 입력하지 않게 한다.
-        _playerDrafts.value = currentPlayerDrafts()
-        _sliceDrafts.value = slices.value.ifEmpty { DefaultData.defaultSlices() }
-        _penaltyDrafts.value = penalties.value
-    }
-
-    fun beginEditPenaltiesSetup() {
-        _setupFlowMode.value = SetupFlowMode.EDIT_PENALTIES
-        _penaltyDrafts.value = penalties.value
-    }
-
-    fun beginEditPlayersSetup() {
-        _setupFlowMode.value = SetupFlowMode.EDIT_PLAYERS
-        _playerDrafts.value = currentPlayerDrafts()
-    }
-
-    fun beginEditSlicesSetup() {
-        _setupFlowMode.value = SetupFlowMode.EDIT_SLICES
-        _sliceDrafts.value = slices.value.ifEmpty { DefaultData.defaultSlices() }
-    }
-
-    private fun currentPlayerDrafts(): List<PlayerDraft> =
+    /** 진행 중인 게임에서는 자리가 당겨져도 이름이 바뀌지 않도록 자동 이름도 그대로 둔다. */
+    private fun currentPlayerDrafts(keepAutoNames: Boolean): List<PlayerDraft> =
         players.value.map { p ->
-            val automatic = p.name == autoName(p.seatIndex)
-            PlayerDraft(p.seatIndex, if (automatic) "" else p.name, p.colorHex)
+            val blank = !keepAutoNames && p.name == autoName(p.seatIndex)
+            PlayerDraft(p.seatIndex, if (blank) "" else p.name, p.colorHex, newDraftId(), p.id)
         }.ifEmpty { initialPlayerDrafts(4) }
 
     fun setPlayerCount(targetCount: Int) {
         val count = targetCount.coerceIn(SpinEngine.MIN_PLAYERS, SpinEngine.MAX_PLAYERS)
-        _playerDrafts.update { list ->
-            list.take(count) + initialPlayerDrafts(count).drop(list.size)
-        }
+        _playerDrafts.update { list -> list.take(count) + initialPlayerDrafts(count).drop(list.size) }
     }
 
-    fun updatePlayerDraftName(seatIndex: Int, name: String) {
-        _playerDrafts.update { list ->
-            list.map { if (it.seatIndex == seatIndex) it.copy(name = name.take(16)) else it }
-        }
+    fun updatePlayerDraftName(id: Long, name: String) {
+        _playerDrafts.update { list -> list.map { if (it.id == id) it.copy(name = name.take(16)) else it } }
     }
+
+    fun removePlayerDraft(id: Long): List<IndexedValue<PlayerDraft>> {
+        if (_playerDrafts.value.size <= SpinEngine.MIN_PLAYERS) return emptyList()
+        return _playerDrafts.takeOut { it.id == id }.also { _playerDrafts.update(::reseat) }
+    }
+
+    fun restorePlayerDrafts(removed: List<IndexedValue<PlayerDraft>>) =
+        _playerDrafts.update { reseat(it.putBack(removed).take(SpinEngine.MAX_PLAYERS)) }
+
+    private fun reseat(list: List<PlayerDraft>) =
+        list.mapIndexed { i, d -> d.copy(seatIndex = i, colorHex = DefaultData.playerColorForSeat(i)) }
 
     private fun autoName(seatIndex: Int) =
         getApplication<Application>().getString(R.string.player_name_placeholder, seatIndex + 1)
 
     private fun resolvedPlayers(drafts: List<PlayerDraft>): List<Player> = drafts.mapIndexed { i, d ->
-        Player(seatIndex = i, name = d.name.trim().ifEmpty { autoName(i) }, colorHex = d.colorHex)
+        Player(id = d.playerId, seatIndex = i, name = d.name.trim().ifEmpty { autoName(i) }, colorHex = d.colorHex)
     }
 
     fun findDuplicatePlayerName(drafts: List<PlayerDraft>): String? {
@@ -207,35 +227,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addSliceDraft(slice: RouletteSlice) = appendSliceDrafts(listOf(slice))
 
-    fun appendSliceDrafts(added: List<RouletteSlice>) {
-        _sliceDrafts.update { DefaultData.reindex((it + added).take(SpinEngine.MAX_SLICES)) }
-    }
+    private fun appendSliceDrafts(added: List<RouletteSlice>) = editSlices { it + added.withNewIds() }
+
+    private fun editSlices(change: (List<RouletteSlice>) -> List<RouletteSlice>) =
+        _sliceDrafts.update { DefaultData.reindex(change(it).take(SpinEngine.MAX_SLICES)) }
 
     fun appendSliceNames(names: List<String>) = appendSliceDrafts(names.map(DefaultData::namedSlice))
 
-    fun updateSliceDraft(index: Int, slice: RouletteSlice) {
-        _sliceDrafts.update { list ->
-            DefaultData.reindex(list.mapIndexed { i, old -> if (i == index) slice else old })
+    fun updateSliceDraft(index: Int, slice: RouletteSlice) =
+        editSlices { list -> list.mapIndexed { i, old -> if (i == index) slice else old } }
+
+    fun moveSliceDraft(from: Int, to: Int) = editSlices { it.moved(from, to) }
+
+    fun moveSliceDraftById(id: Long, targetId: Long) =
+        editSlices { list -> list.moved(list.indexOfFirst { it.id == id }, list.indexOfFirst { it.id == targetId }) }
+
+    fun removeSliceDrafts(ids: Set<Long>): List<IndexedValue<RouletteSlice>> =
+        _sliceDrafts.takeOut { it.id in ids }.also { editSlices { it } }
+
+    fun restoreSliceDrafts(removed: List<IndexedValue<RouletteSlice>>) = editSlices { it.putBack(removed) }
+
+    /** 고른 칸 바로 아래에 같은 칸을 하나씩 더 넣는다. */
+    fun duplicateSliceDrafts(ids: Set<Long>) = editSlices { list ->
+        list.flatMap { if (it.id in ids) listOf(it, it.copy(id = newDraftId())) else listOf(it) }
+    }
+
+    /** null인 항목은 바꾸지 않는다. */
+    fun changeSliceDrafts(ids: Set<Long>, type: SliceType?, score: Int?, coins: Int?) = editSlices { list ->
+        list.map {
+            if (it.id !in ids) it
+            else it.copy(type = type ?: it.type, score = score ?: it.score, coins = coins ?: it.coins)
         }
     }
 
-    fun removeSliceDraft(index: Int) {
-        _sliceDrafts.update { list ->
-            if (list.size <= SpinEngine.MIN_SLICES) list
-            else DefaultData.reindex(list.filterIndexed { i, _ -> i != index })
-        }
+    /** 불러오기 전의 칸을 돌려주어 실행 취소에 쓴다. */
+    fun loadSetIntoDraft(set: RouletteSet): List<RouletteSlice> {
+        val before = _sliceDrafts.value
+        editSlices { set.slices.withNewIds() }
+        return before
     }
 
-    fun moveSliceDraft(from: Int, to: Int) {
-        _sliceDrafts.update { list ->
-            if (from !in list.indices || to !in list.indices) return@update list
-            DefaultData.reindex(list.toMutableList().apply { add(to, removeAt(from)) })
-        }
-    }
+    fun replaceSliceDrafts(slices: List<RouletteSlice>) = editSlices { slices }
 
-    fun loadSetIntoDraft(set: RouletteSet) {
-        _sliceDrafts.value = DefaultData.reindex(set.slices)
-    }
+    // ---- 룰렛 세트 ----
 
     fun saveDraftAsSet(name: String) {
         val clean = name.trim().take(20)
@@ -243,8 +277,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.saveSet(clean, _sliceDrafts.value) }
     }
 
-    fun deleteSet(id: Long) {
-        viewModelScope.launch { repository.deleteSet(id) }
+    fun deleteSets(sets: List<RouletteSet>) {
+        viewModelScope.launch { repository.deleteSets(sets) }
+    }
+
+    fun restoreSets(sets: List<RouletteSet>) {
+        viewModelScope.launch { repository.restoreSets(sets) }
+    }
+
+    fun renameSet(set: RouletteSet, name: String) {
+        viewModelScope.launch { repository.renameSet(set, name.trim().take(20)) }
     }
 
     /** 게임 화면에서 룰렛만 바로 바꾼다. 점수와 코인은 그대로 둔다. */
@@ -266,17 +308,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- 벌칙 ----
 
-    fun appendPenalties(names: List<String>) = _penaltyDrafts.update { list -> list + names.map { Penalty(it) } }
+    fun appendPenalties(names: List<String>) =
+        _penaltyDrafts.update { list -> list + names.map { Penalty(it, id = newDraftId()) } }
 
-    fun updatePenalty(index: Int, penalty: Penalty) =
-        _penaltyDrafts.update { list -> list.mapIndexed { i, old -> if (i == index) penalty else old } }
+    fun updatePenalty(id: Long, penalty: Penalty) =
+        _penaltyDrafts.update { list -> list.map { if (it.id == id) penalty else it } }
 
-    /** 거부했을 때 쓸 벌칙이 하나는 있어야 한다. */
-    fun removePenalty(index: Int) =
-        _penaltyDrafts.update { list -> if (list.size <= 1) list else list.filterIndexed { i, _ -> i != index } }
+    fun movePenaltyById(id: Long, targetId: Long) = _penaltyDrafts.update { list ->
+        list.moved(list.indexOfFirst { it.id == id }, list.indexOfFirst { it.id == targetId })
+    }
+
+    fun removePenalties(ids: Set<Long>): List<IndexedValue<Penalty>> = _penaltyDrafts.takeOut { it.id in ids }
+
+    fun restorePenalties(removed: List<IndexedValue<Penalty>>) = _penaltyDrafts.update { it.putBack(removed) }
 
     /** 새 게임이면 여기서 시작하고, 편집 중이면 벌칙만 저장한다. */
     fun savePenalties(onComplete: () -> Unit) = work {
+        // 거부했을 때 쓸 벌칙이 하나는 있어야 한다.
+        if (_penaltyDrafts.value.isEmpty()) return@work
         repository.updatePenalties(_penaltyDrafts.value)
         if (_setupFlowMode.value == SetupFlowMode.NEW_GAME) {
             repository.startNewGame(resolvedPlayers(_playerDrafts.value), _sliceDrafts.value)
@@ -551,6 +600,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             slices.size >= SpinEngine.MIN_SLICES && slices.any { it.type != SliceType.RESPIN }
 
         private fun initialPlayerDrafts(count: Int): List<PlayerDraft> =
-            List(count) { PlayerDraft(seatIndex = it, name = "", colorHex = DefaultData.playerColorForSeat(it)) }
+            List(count) { PlayerDraft(it, "", DefaultData.playerColorForSeat(it), newDraftId()) }
+
+        private var lastDraftId = 0L
+
+        private fun newDraftId(): Long = ++lastDraftId
+
+        private fun <T> List<T>.moved(from: Int, to: Int): List<T> =
+            if (from !in indices || to !in indices) this else toMutableList().apply { add(to, removeAt(from)) }
+
+        /** 조건에 맞는 항목을 빼내고, 원래 자리와 함께 돌려준다. */
+        private fun <T> MutableStateFlow<List<T>>.takeOut(matches: (T) -> Boolean): List<IndexedValue<T>> {
+            val removed = value.withIndex().filter { matches(it.value) }
+            value = value.filterNot(matches)
+            return removed
+        }
+
+        private fun <T> List<T>.putBack(removed: List<IndexedValue<T>>): List<T> = toMutableList().apply {
+            removed.forEach { add(it.index.coerceAtMost(size), it.value) }
+        }
     }
 }

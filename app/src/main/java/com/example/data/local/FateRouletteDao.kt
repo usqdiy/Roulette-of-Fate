@@ -45,6 +45,9 @@ interface FateRouletteDao {
     @Insert
     suspend fun insertSet(set: RouletteSetEntity): Long
 
+    @Query("UPDATE roulette_sets SET name = :name WHERE id = :id")
+    suspend fun renameSet(id: Long, name: String)
+
     @Query("DELETE FROM roulette_sets WHERE id = :id")
     suspend fun deleteSet(id: Long)
 

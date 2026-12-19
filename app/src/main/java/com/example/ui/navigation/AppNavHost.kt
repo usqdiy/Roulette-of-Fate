@@ -5,11 +5,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.ui.components.rememberLeaveGuard
 import com.example.ui.screens.AwardScreen
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.HomeScreen
@@ -48,7 +50,7 @@ fun AppNavHost(
     val sliceDrafts by viewModel.sliceDrafts.collectAsStateWithLifecycle()
     val penaltyDrafts by viewModel.penaltyDrafts.collectAsStateWithLifecycle()
     val gameState by viewModel.gameState.collectAsStateWithLifecycle()
-    val savedSets by viewModel.savedSets.collectAsStateWithLifecycle()
+    val sets by viewModel.sets.collectAsStateWithLifecycle()
     val gameFinished by viewModel.gameFinished.collectAsStateWithLifecycle()
 
     LaunchedEffect(navController) {
@@ -91,55 +93,59 @@ fun AppNavHost(
 
         composable(Routes.PLAYER_SETUP) {
             val duplicate = viewModel.findDuplicatePlayerName(playerDrafts)
+            val editing = setupMode == SetupFlowMode.EDIT_PLAYERS
+            // 새 게임을 만드는 중이면 뒤 단계에서 고친 내용까지 함께 살핀다.
+            val changed = remember(playerDrafts, sliceDrafts, penaltyDrafts) { viewModel.hasUnsavedChanges() }
+            val submit: () -> Unit = {
+                viewModel.commitPlayerDrafts {
+                    if (editing) navController.popBackStack() else navController.navigate(Routes.ROULETTE_SETUP)
+                }
+            }
             PlayerSetupScreen(
                 drafts = playerDrafts,
                 duplicateName = duplicate,
-                isEditMode = setupMode == SetupFlowMode.EDIT_PLAYERS,
-                onCountChange = viewModel::setPlayerCount,
-                onNameChange = viewModel::updatePlayerDraftName,
-                onBack = { navController.popBackStack() },
-                onSubmit = {
-                    viewModel.commitPlayerDrafts {
-                        if (setupMode == SetupFlowMode.EDIT_PLAYERS) {
-                            navController.popBackStack()
-                        } else {
-                            navController.navigate(Routes.ROULETTE_SETUP)
-                        }
-                    }
-                }
+                isEditMode = editing,
+                interceptBack = changed,
+                viewModel = viewModel,
+                onBack = rememberLeaveGuard(changed, duplicate == null, submit.takeIf { editing }) { navController.popBackStack() },
+                onSubmit = submit
             )
         }
 
         composable(Routes.ROULETTE_SETUP) {
+            val editing = setupMode == SetupFlowMode.EDIT_SLICES
+            val changed = editing && remember(sliceDrafts) { viewModel.hasUnsavedChanges() }
+            val submit: () -> Unit = {
+                if (editing) viewModel.saveEditedSlices { navController.popBackStack() }
+                else navController.navigate(Routes.PENALTY_SETUP)
+            }
             RouletteSetupScreen(
                 slices = sliceDrafts,
-                isEditOnlyMode = setupMode == SetupFlowMode.EDIT_SLICES,
-                savedSets = savedSets,
+                isEditOnlyMode = editing,
+                sets = sets,
                 viewModel = viewModel,
-                onBack = { navController.popBackStack() },
-                onSubmit = {
-                    if (setupMode == SetupFlowMode.EDIT_SLICES) {
-                        viewModel.saveEditedSlices { navController.popBackStack() }
-                    } else {
-                        navController.navigate(Routes.PENALTY_SETUP)
-                    }
-                }
+                interceptBack = changed,
+                onBack = rememberLeaveGuard(changed, MainViewModel.isPlayable(sliceDrafts), submit) { navController.popBackStack() },
+                onSubmit = submit
             )
         }
 
         composable(Routes.PENALTY_SETUP) {
             val isNewGame = setupMode == SetupFlowMode.NEW_GAME
+            val changed = !isNewGame && remember(penaltyDrafts) { viewModel.hasUnsavedChanges() }
+            val submit: () -> Unit = {
+                viewModel.savePenalties {
+                    if (isNewGame) navController.navigate(Routes.GAME) { popUpTo(Routes.HOME) }
+                    else navController.popBackStack()
+                }
+            }
             PenaltySetupScreen(
                 penalties = penaltyDrafts,
                 isNewGame = isNewGame,
                 viewModel = viewModel,
-                onBack = { navController.popBackStack() },
-                onSubmit = {
-                    viewModel.savePenalties {
-                        if (isNewGame) navController.navigate(Routes.GAME) { popUpTo(Routes.HOME) }
-                        else navController.popBackStack()
-                    }
-                }
+                interceptBack = changed,
+                onBack = rememberLeaveGuard(changed, penaltyDrafts.isNotEmpty(), submit) { navController.popBackStack() },
+                onSubmit = submit
             )
         }
 
@@ -147,7 +153,7 @@ fun AppNavHost(
             GameScreen(
                 players = players,
                 slices = slices,
-                savedSets = savedSets,
+                sets = sets,
                 roundNumber = nextRoundNumber,
                 settings = settings,
                 gameState = gameState,

@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PenaltyEntity::class,
         AppSettingsEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class FateRouletteDatabase : RoomDatabase() {
@@ -41,6 +41,12 @@ abstract class FateRouletteDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN hiddenSets TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         @Volatile
         private var INSTANCE: FateRouletteDatabase? = null
 
@@ -50,7 +56,7 @@ abstract class FateRouletteDatabase : RoomDatabase() {
                     context.applicationContext,
                     FateRouletteDatabase::class.java,
                     "fate_roulette.db"
-                ).addMigrations(MIGRATION_1_2).build()
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
                 INSTANCE = instance
                 instance
             }

@@ -56,7 +56,7 @@ data class RouletteSlice(
 )
 
 /** 결과를 거부한 사람이 받는 벌칙 */
-data class Penalty(val name: String, val detail: String = "")
+data class Penalty(val name: String, val detail: String = "", val id: Long = 0L)
 
 data class RouletteSet(
     val id: Long,
@@ -121,6 +121,8 @@ data class AppSettings(
     val targetPrice: Int = 50,
     val doublePrice: Int = 20,
     val hasSavedGame: Boolean = false,
+    /** 지운 기본 룰렛 세트의 id (쉼표로 구분) */
+    val hiddenSets: String = "",
     // 게임 종료 조건
     val endEnabled: Boolean = false,
     val endByScore: Boolean = true,
@@ -147,6 +149,8 @@ data class AppSettings(
     val cornerSizeDp: Int = 72,
     val holdOnly: Boolean = false
 ) {
+    val hiddenSetIds: Set<Long> get() = hiddenSets.split(",").mapNotNull { it.toLongOrNull() }.toSet()
+
     fun priceOf(itemType: ItemType): Int = when (itemType) {
         ItemType.PASS -> passPrice
         ItemType.TARGET -> targetPrice

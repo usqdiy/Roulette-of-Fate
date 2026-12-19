@@ -85,7 +85,7 @@ import com.example.ui.viewmodel.SpinGameState
 fun GameScreen(
     players: List<Player>,
     slices: List<RouletteSlice>,
-    savedSets: List<RouletteSet>,
+    sets: List<RouletteSet>,
     roundNumber: Int,
     settings: AppSettings,
     gameState: SpinGameState,
@@ -299,9 +299,9 @@ fun GameScreen(
 
     if (showSets) {
         RouletteSetsDialog(
-            savedSets = savedSets,
+            sets = sets,
+            viewModel = viewModel,
             onPick = viewModel::applySetToGame,
-            onDelete = viewModel::deleteSet,
             onDismiss = { showSets = false }
         )
     }

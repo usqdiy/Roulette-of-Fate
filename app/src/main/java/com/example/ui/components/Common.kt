@@ -1,9 +1,11 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -30,12 +32,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -56,6 +61,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
@@ -78,10 +84,14 @@ fun AppScreen(
     title: String,
     onBack: () -> Unit,
     subtitle: String? = null,
+    interceptBack: Boolean = false,
+    snackbar: SnackbarHostState? = null,
     trailing: @Composable RowScope.() -> Unit = {},
     bottomBar: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    // 확인 창이나 선택 해제가 필요할 때만 시스템 뒤로 가기를 대신 처리한다.
+    BackHandler(enabled = interceptBack, onBack = onBack)
     Box(
         Modifier
             .fillMaxSize()
@@ -123,7 +133,12 @@ fun AppScreen(
                     )
                 }
             }
-            Column(Modifier.weight(1f).fillMaxWidth(), content = content)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                Column(Modifier.fillMaxSize(), content = content)
+                if (snackbar != null) {
+                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp))
+                }
+            }
             if (bottomBar != null) {
                 Column(
                     Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
@@ -189,15 +204,22 @@ fun GroupItem(
     count: Int,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean = false,
     padding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = groupShape(index, count)
-    val body: @Composable () -> Unit = { Column(Modifier.fillMaxWidth().padding(padding), content = content) }
-    if (onClick == null) {
-        Surface(modifier.fillMaxWidth(), shape, MaterialTheme.colorScheme.surface, content = body)
-    } else {
-        Surface(onClick, modifier.fillMaxWidth(), shape = shape, color = MaterialTheme.colorScheme.surface, content = body)
+    val colors = MaterialTheme.colorScheme
+    Surface(modifier.fillMaxWidth(), shape, if (selected) colors.surfaceVariant else colors.surface) {
+        val press = if (onClick == null) {
+            Modifier
+        } else {
+            Modifier
+                .semantics { this.selected = selected }
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        }
+        Column(press.fillMaxWidth().padding(padding), content = content)
     }
 }
 
@@ -243,6 +265,33 @@ fun NumberBadge(number: Int, color: Color, size: Dp = 40.dp, shape: Shape = Circ
             "$number",
             style = MaterialTheme.typography.titleMedium.copy(fontSize = (size.value * 0.4f).sp, lineHeight = (size.value * 0.5f).sp),
             color = Ink
+        )
+    }
+}
+
+/** 고른 줄에서는 번호 대신 체크 표시가 나온다. */
+@Composable
+fun CheckableBadge(number: Int, color: Color, checked: Boolean) {
+    if (!checked) return NumberBadge(number, color)
+    Box(
+        Modifier
+            .size(40.dp)
+            .background(MaterialTheme.colorScheme.primary, CircleShape),
+        contentAlignment = Alignment.Center
+    ) { Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onPrimary) }
+}
+
+/** 여러 개를 고르는 동안 제목 줄 오른쪽에 나오는 버튼 */
+@Composable
+fun SelectAllButton(selection: Selection, all: List<Long>) {
+    val everything = selection.ids.size == all.size
+    TextButton(
+        onClick = { if (everything) selection.clear() else selection.selectAll(all) },
+        modifier = Modifier.heightIn(min = 48.dp)
+    ) {
+        Text(
+            stringResource(if (everything) R.string.select_none else R.string.select_all),
+            style = MaterialTheme.typography.titleSmall
         )
     }
 }
@@ -380,6 +429,8 @@ fun AppDialog(
     onDismiss: () -> Unit,
     confirmEnabled: Boolean = true,
     danger: Boolean = false,
+    secondaryLabel: String? = null,
+    onSecondary: () -> Unit = onDismiss,
     content: @Composable () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -402,8 +453,8 @@ fun AppDialog(
             ) { Text(confirmLabel, style = MaterialTheme.typography.labelLarge) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.action_cancel), style = MaterialTheme.typography.labelLarge)
+            TextButton(onClick = onSecondary, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(secondaryLabel ?: stringResource(R.string.action_cancel), style = MaterialTheme.typography.labelLarge)
             }
         }
     )
@@ -489,4 +540,57 @@ fun TitleAndMeta(title: String, meta: String, modifier: Modifier = Modifier) {
             )
         }
     }
+}
+
+/**
+ * 저장하지 않은 내용이 있을 때 나가기 전에 묻는다. 돌려주는 함수를 뒤로 가기에 연결한다.
+ * [onSave]가 없으면 새 게임을 만드는 중이므로 그만둘지만 묻는다.
+ */
+@Composable
+fun rememberLeaveGuard(
+    changed: Boolean,
+    canSave: Boolean,
+    onSave: (() -> Unit)?,
+    onLeave: () -> Unit
+): () -> Unit {
+    var asking by remember { mutableStateOf(false) }
+    if (asking) {
+        val body: @Composable () -> Unit = {
+            Text(
+                stringResource(if (onSave != null) R.string.leave_save_body else R.string.leave_quit_body),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (onSave != null) {
+            AppDialog(
+                title = stringResource(R.string.leave_save_title),
+                confirmLabel = stringResource(R.string.action_save),
+                onConfirm = {
+                    asking = false
+                    onSave()
+                },
+                onDismiss = { asking = false },
+                confirmEnabled = canSave,
+                secondaryLabel = stringResource(R.string.leave_discard),
+                onSecondary = {
+                    asking = false
+                    onLeave()
+                },
+                content = body
+            )
+        } else {
+            AppDialog(
+                title = stringResource(R.string.leave_quit_title),
+                confirmLabel = stringResource(R.string.leave_quit),
+                onConfirm = {
+                    asking = false
+                    onLeave()
+                },
+                onDismiss = { asking = false },
+                content = body
+            )
+        }
+    }
+    return { if (changed) asking = true else onLeave() }
 }

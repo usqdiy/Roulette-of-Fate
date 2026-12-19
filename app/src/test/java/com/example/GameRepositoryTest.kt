@@ -119,7 +119,7 @@ class GameRepositoryTest {
         val before = ids()
         repo.beginRound(ActiveRound(slice(SliceType.NORMAL), listOf(before[0])))
         repo.confirmRound()
-        repo.updatePlayersKeepProgress(listOf("새이름", "나").map { Player(seatIndex = 0, name = it, colorHex = 1L) })
+        repo.updatePlayersKeepProgress(repo.playersOnce().take(2).map { if (it.seatIndex == 0) it.copy(name = "새이름") else it })
         assertEquals(before.take(2), ids())
         assertEquals("새이름" to 30, repo.playersOnce().first().let { it.name to it.score })
     }
@@ -131,7 +131,7 @@ class GameRepositoryTest {
         val set = repo.savedSets.first().single()
         assertEquals(5, set.slices.size)
         assertEquals(SliceType.TWO, set.slices.first().type)
-        repo.deleteSet(set.id)
+        repo.deleteSets(listOf(set))
         assertTrue(repo.savedSets.first().isEmpty())
         assertEquals(8, repo.slicesOnce().size)
     }
@@ -213,5 +213,49 @@ class GameRepositoryTest {
         assertEquals(long, repo.slicesOnce().first().detail)
         repo.beginRound(ActiveRound(repo.slicesOnce().first(), listOf(ids()[0])))
         assertEquals(long, repo.activeRound()!!.slice.detail)
+    }
+
+    @Test
+    fun removingSomeoneInTheMiddle_keepsScoresAndHiddenSeatsWithTheirOwners() = runBlocking {
+        val (a, b, c) = ids()
+        repo.beginRound(ActiveRound(slice(SliceType.NORMAL), listOf(c)))
+        repo.confirmRound()
+        repo.updateSettings { it.copy(dealerSeat = 2, trickSeat = 1) }
+        repo.updatePlayersKeepProgress(repo.playersOnce().filter { it.id != b })
+        assertEquals(listOf(a to 0, c to 30), repo.playersOnce().map { it.id to it.score })
+        assertEquals(listOf(0, 1), repo.playersOnce().map { it.seatIndex })
+        assertEquals(1 to null, repo.settingsOnce().let { it.dealerSeat to it.trickSeat })
+    }
+
+    @Test
+    fun newGameWithoutOldPlayers_keepsSeatSettings() = runBlocking {
+        repo.updateSettings { it.copy(dealerSeat = 1, trickSeat = 2) }
+        repo.startNewGame(List(3) { Player(seatIndex = it, name = "새$it", colorHex = 1L) }, DefaultData.defaultSlices())
+        assertEquals(1 to 2, repo.settingsOnce().let { it.dealerSeat to it.trickSeat })
+    }
+
+    @Test
+    fun builtInSets_canBeDeletedRestoredAndRenamed() = runBlocking {
+        val (first, second) = DefaultData.builtInSets
+        repo.deleteSets(listOf(first, second))
+        assertEquals(setOf(first.id, second.id), repo.settingsOnce().hiddenSetIds)
+        repo.restoreSets(listOf(first))
+        assertEquals(setOf(second.id), repo.settingsOnce().hiddenSetIds)
+        repo.renameSet(first, "우리 룰렛")
+        assertTrue(first.id in repo.settingsOnce().hiddenSetIds)
+        val mine = repo.savedSets.first().single()
+        assertEquals("우리 룰렛" to first.slices.size, mine.name to mine.slices.size)
+        repo.renameSet(mine, "새 이름")
+        assertEquals("새 이름", repo.savedSets.first().single().name)
+    }
+
+    @Test
+    fun deletedOwnSet_comesBackWithItsSlices() = runBlocking {
+        repo.saveSet("내 세트", List(4) { slice(SliceType.TWO).copy(detail = "설명") })
+        val set = repo.savedSets.first().single()
+        repo.deleteSets(listOf(set))
+        assertTrue(repo.savedSets.first().isEmpty())
+        repo.restoreSets(listOf(set))
+        assertEquals(List(4) { "설명" }, repo.savedSets.first().single().slices.map { it.detail })
     }
 }

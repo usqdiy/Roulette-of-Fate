@@ -55,7 +55,9 @@ class GameRepository(private val db: FateRouletteDatabase) {
 
     // ---- 게임 준비 ----
 
+    /** [players]의 id는 지난 게임에 있던 사람이면 그때의 id, 새로 넣은 사람이면 0이다. */
     suspend fun startNewGame(players: List<Player>, slices: List<RouletteSlice>) = db.withTransaction {
+        followSeats(players)
         dao.clearPlayers()
         dao.insertPlayers(players.mapIndexed { i, p -> Player(seatIndex = i, name = p.name, colorHex = p.colorHex).toEntity() })
         writeSlices(CURRENT, slices)
@@ -69,14 +71,27 @@ class GameRepository(private val db: FateRouletteDatabase) {
         startNewGame(playersOnce(), slicesOnce())
     }
 
+    /** 중간에 있던 사람을 빼도 남은 사람의 점수와 아이템은 그 사람을 따라간다. */
     suspend fun updatePlayersKeepProgress(drafts: List<Player>) = db.withTransaction {
-        val bySeat = playersOnce().associateBy { it.seatIndex }
+        followSeats(drafts)
+        val byId = playersOnce().associateBy { it.id }
         var merged = drafts.mapIndexed { i, d ->
-            bySeat[i]?.copy(name = d.name) ?: Player(seatIndex = i, name = d.name, colorHex = d.colorHex)
+            byId[d.id]?.copy(name = d.name, seatIndex = i) ?: Player(seatIndex = i, name = d.name, colorHex = d.colorHex)
         }
         if (merged.count { !it.resting } < 2) merged = merged.map { it.copy(resting = false) }
         dao.clearPlayers()
         dao.insertPlayers(merged.map { it.toEntity() })
+    }
+
+    /** 자리 번호로 저장한 설정이 자리가 당겨진 뒤에도 같은 사람을 가리키게 한다. */
+    private suspend fun followSeats(next: List<Player>) {
+        val before = playersOnce()
+        if (next.none { n -> before.any { it.id == n.id } }) return
+        fun follow(seat: Int?): Int? {
+            val id = before.firstOrNull { it.seatIndex == seat }?.id ?: return seat
+            return next.indexOfFirst { it.id == id }.takeIf { it >= 0 }
+        }
+        updateSettings { it.copy(dealerSeat = follow(it.dealerSeat) ?: 0, trickSeat = follow(it.trickSeat)) }
     }
 
     suspend fun updateSlices(slices: List<RouletteSlice>) = db.withTransaction { writeSlices(CURRENT, slices) }
@@ -104,9 +119,33 @@ class GameRepository(private val db: FateRouletteDatabase) {
         writeSlices(id, slices)
     }
 
-    suspend fun deleteSet(id: Long) = db.withTransaction {
-        dao.clearSlices(id)
-        dao.deleteSet(id)
+    /** 기본 세트는 지운 것으로 기억해 업데이트해도 다시 나타나지 않게 한다. */
+    suspend fun deleteSets(sets: List<RouletteSet>) = db.withTransaction {
+        sets.filterNot { it.builtIn }.forEach {
+            dao.clearSlices(it.id)
+            dao.deleteSet(it.id)
+        }
+        hideBuiltIn(sets) { hidden, ids -> hidden + ids }
+    }
+
+    suspend fun restoreSets(sets: List<RouletteSet>) = db.withTransaction {
+        sets.filterNot { it.builtIn }.forEach { saveSet(it.name, it.slices) }
+        hideBuiltIn(sets) { hidden, ids -> hidden - ids }
+    }
+
+    /** 기본 세트의 이름을 바꾸면 내 세트로 저장되고 원래 세트는 사라진다. */
+    suspend fun renameSet(set: RouletteSet, name: String) = db.withTransaction {
+        if (set.builtIn) {
+            saveSet(name, set.slices)
+            deleteSets(listOf(set))
+        } else {
+            dao.renameSet(set.id, name)
+        }
+    }
+
+    private suspend fun hideBuiltIn(sets: List<RouletteSet>, change: (Set<Long>, Set<Long>) -> Set<Long>) {
+        val ids = sets.filter { it.builtIn }.map { it.id }.toSet()
+        if (ids.isNotEmpty()) updateSettings { it.copy(hiddenSets = change(it.hiddenSetIds, ids).joinToString(",")) }
     }
 
     suspend fun resetGame() = db.withTransaction {
